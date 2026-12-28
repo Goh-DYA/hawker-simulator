@@ -21,6 +21,7 @@ import { OverlayView } from "./overlay";
 import { LOWER_END_PIXEL_RATIO, STANDARD_PIXEL_RATIO, TextureStudio } from "./textures";
 import { BakedWorldView } from "./baked/world";
 import type { ArtLibrary } from "./baked/library";
+import { get_fill_zoom } from "./baked/surround";
 import { WorldView, type WorldSceneSurface } from "./world";
 
 /** Longest frame delta fed to the simulation, so a stalled tab does not jump ahead. */
@@ -209,6 +210,13 @@ export function create_scene_class(
       }
       this.syncWorldBounds(true);
       this.cameras.main.setZoom(CAMERA_INITIAL_ZOOM * render_scale);
+      if (bindings.art) {
+        const refit = () => this.set_zoom(this.cameras.main.zoom / render_scale);
+        refit();
+        this.syncWorldBounds(true);
+        this.scale.on("resize", refit);
+        this.events.once("shutdown", () => this.scale.off("resize", refit));
+      }
       this.input.on("pointermove", (pointer: Phaser.Input.Pointer) => {
         const camera = this.cameras.main;
         const worldPoint = camera.getWorldPoint(pointer.x, pointer.y);
@@ -279,17 +287,34 @@ export function create_scene_class(
 
     zoom_by(delta: number) {
       const camera = this.cameras.main;
-      const zoom = phaser.Math.Clamp(camera.zoom / render_scale + delta, CAMERA_MIN_ZOOM, CAMERA_MAX_ZOOM);
-      camera.setZoom(zoom * render_scale);
+      this.set_zoom(camera.zoom / render_scale + delta);
+    }
+
+    /** Sets the zoom within its limits, and never so far out that the scenery's edge shows. */
+    set_zoom(zoom: number) {
+      const camera = this.cameras.main;
+      const fill = bindings.art
+        ? get_fill_zoom(bindings.getMap(), camera.width / render_scale, camera.height / render_scale)
+        : 0;
+      const smallest = Math.min(Math.max(CAMERA_MIN_ZOOM, fill), CAMERA_MAX_ZOOM);
+      camera.setZoom(phaser.Math.Clamp(zoom, smallest, CAMERA_MAX_ZOOM) * render_scale);
+      if (bindings.art) this.syncWorldBounds();
     }
 
     syncWorldBounds(centre = false) {
+      const camera = this.cameras.main;
       const map = bindings.getMap();
       const worldWidth = map.width * TILE_SIZE;
       const worldHeight = map.height * TILE_SIZE;
-      const margin = bindings.art ? BAKED_CAMERA_MARGIN : CAMERA_MARGIN;
-      this.cameras.main.setBounds(-margin, -margin, worldWidth + margin * 2, worldHeight + margin * 2);
-      if (centre) this.cameras.main.centerOn(worldWidth / 2, worldHeight / 2);
+      let margin_x = CAMERA_MARGIN;
+      let margin_y = CAMERA_MARGIN;
+      if (bindings.art) {
+        // A window wider than the hall and its margin gets more margin, so the hall stays centred.
+        margin_x = Math.max(BAKED_CAMERA_MARGIN, (camera.width / camera.zoom - worldWidth) / 2);
+        margin_y = Math.max(BAKED_CAMERA_MARGIN, (camera.height / camera.zoom - worldHeight) / 2);
+      }
+      camera.setBounds(-margin_x, -margin_y, worldWidth + margin_x * 2, worldHeight + margin_y * 2);
+      if (centre) camera.centerOn(worldWidth / 2, worldHeight / 2);
     }
 
     followBuildCursor() {

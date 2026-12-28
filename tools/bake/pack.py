@@ -35,6 +35,8 @@ PUBLIC = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "p
 TILE = 48  # world pixels per tile
 PAGE = 2048
 GAP = 4  # empty pixels between sprites, so filtering never bleeds
+# Opacity of the deepest part of a hanging thing's shadow, out of 255.
+HANGING_SHADE = 78
 DISH_RATIO = 3  # pixels per world pixel of a dish on a table
 
 
@@ -96,7 +98,7 @@ def read_sprites() -> dict[str, dict[str, tuple[Image.Image, float, float, float
         alpha = image.getchannel("A").point(lambda a: 0 if a < 4 else a)
         image.putalpha(alpha)
         if kind in ("placeable", "stall", "hall", "prop", "dish"):
-            image = soft_shadows(image)
+            image = hanging_shadow(image) if name.endswith(".shadow") else soft_shadows(image)
             alpha = image.getchannel("A")
         if name.startswith("tree"):
             # The crowns stand in full sun, outside the roof the sprites are lit under.
@@ -139,6 +141,22 @@ def soft_shadows(image: Image.Image) -> Image.Image:
     is_shade = (data[..., :3].max(axis=2) < 40) & (alpha < 0.6)
     t = np.clip((alpha - 0.012) / 0.13, 0, 1)
     data[..., 3] = np.where(is_shade, alpha * t * t * (3 - 2 * t) * 255, data[..., 3]).astype(np.uint8)
+    return Image.fromarray(data)
+
+
+def hanging_shadow(image: Image.Image) -> Image.Image:
+    """Deepen the soft shadow under a thing that hangs, which is what tells the eye it is overhead.
+
+    The hall's even light all but washes these shadows out. A fitting that casts next to nothing,
+    such as a lamp, is left alone.
+    """
+    alpha = np.asarray(image.getchannel("A")).astype(np.float32)
+    peak = alpha.max()
+    if peak >= 12:
+        t = np.clip(alpha / peak, 0, 1)
+        alpha = HANGING_SHADE * t * t * (3 - 2 * t)
+    data = np.asarray(image).copy()
+    data[..., 3] = alpha.astype(np.uint8)
     return Image.fromarray(data)
 
 

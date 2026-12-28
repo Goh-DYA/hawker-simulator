@@ -7,6 +7,7 @@ import { describe, expect, it } from "vitest";
 import type { AccessPoint } from "@/src/game/core";
 import {
   cover,
+  get_fill_zoom,
   plan_surround,
   split_wall,
   SURROUND_TILES,
@@ -68,6 +69,23 @@ describe("split_wall", () => {
   });
 });
 
+describe("get_fill_zoom", () => {
+  it.each([
+    [800, 630],
+    [2600, 1300],
+    [390, 1400],
+  ])("leaves no gap around the scenery in a %i x %i window", (width, height) => {
+    const map = SIZES[0]!;
+    const zoom = get_fill_zoom(map, width, height);
+    const far = SURROUND_TILES * 2;
+    const across = (map.width + far) * 48 * zoom;
+    const down = (map.height + far) * 48 * zoom;
+    expect(across).toBeGreaterThanOrEqual(width - 0.001);
+    expect(down).toBeGreaterThanOrEqual(height - 0.001);
+    expect(Math.min(across - width, down - height)).toBeCloseTo(0, 3);
+  });
+});
+
 describe("plan_surround", () => {
   it.each(SIZES)("lays the hall floor over the whole $width x $height map", (map) => {
     const { ground } = plan_surround(map, gates_for(map.width));
@@ -102,6 +120,14 @@ describe("plan_surround", () => {
   it("gives every prop its own ID", () => {
     const ids = plan_surround(SIZES[2]!, gates_for(32)).props.map(({ id }) => id);
     expect(new Set(ids).size).toBe(ids.length);
+  });
+
+  it("keeps trees off the footpaths that lead to the gates", () => {
+    const map = SIZES[2]!;
+    const { props } = plan_surround(map, gates_for(map.width));
+    const trees = props.filter(({ sprite }) => sprite.startsWith("hall/tree"));
+    const beside = trees.filter(({ x }) => x < 0 || x > map.width);
+    for (const { y } of beside) expect(Math.abs(y - 7.5)).toBeGreaterThan(2);
   });
 
   it("keeps trees, shrubs and street furniture outside the hall", () => {

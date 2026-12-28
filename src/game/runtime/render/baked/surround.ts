@@ -8,16 +8,21 @@
  */
 import type { AccessPoint, GridMap } from "@/src/game/core";
 
+import { TILE_SIZE } from "../../world";
 import { GROUND_SPAN } from "./library";
 
 /** How far the painted ground reaches beyond the map on every side, in tiles. */
-export const SURROUND_TILES = 12;
+export const SURROUND_TILES = 14;
 /** Tiles between two columns, which is also the length of a girder and of a kerb piece. */
 const BAY = 4;
 /** Tiles of footpath around the building. */
 const PATH_TILES = 2;
 /** Tiles from the south wall to the kerb. */
 const KERB_OFFSET = 3;
+/** Tiles from kerb to kerb across the street. */
+const ROAD_TILES = 6;
+/** Tiles of footpath on the far side of the street. */
+const FAR_PATH_TILES = 2;
 
 /** A whole-tile piece of ground cut from a repeating picture. */
 export interface GroundPiece {
@@ -49,6 +54,25 @@ export interface Prop {
 export interface SurroundPlan {
   readonly ground: readonly GroundPiece[];
   readonly props: readonly Prop[];
+}
+
+/**
+ * Finds the zoom at which the scenery just fills a window, so that its outer edge never shows.
+ *
+ * @param map - The map; only its size is read.
+ * @param view_width - Window width in CSS pixels.
+ * @param view_height - Window height in CSS pixels.
+ * @returns The smallest zoom that leaves no gap on either axis.
+ */
+export function get_fill_zoom(
+  map: Pick<GridMap, "width" | "height">,
+  view_width: number,
+  view_height: number,
+): number {
+  return Math.max(
+    view_width / ((map.width + SURROUND_TILES * 2) * TILE_SIZE),
+    view_height / ((map.height + SURROUND_TILES * 2) * TILE_SIZE),
+  );
 }
 
 /**
@@ -135,9 +159,13 @@ export function plan_surround(
   const { width, height } = map;
   const far = SURROUND_TILES;
   const kerb_y = height + KERB_OFFSET;
+  const far_kerb_y = kerb_y + ROAD_TILES;
+  const far_path_y = far_kerb_y + FAR_PATH_TILES;
   const ground = [
     ...cover("grass", -far, -far, width + far, kerb_y, 0),
-    ...cover("asphalt", -far, kerb_y, width + far, height + far, 0),
+    ...cover("asphalt", -far, kerb_y, width + far, far_kerb_y, 0),
+    ...cover("pavers", -far, far_kerb_y, width + far, far_path_y, 0),
+    ...cover("grass", -far, far_path_y, width + far, height + far, 0),
     ...cover("pavers", -PATH_TILES, -PATH_TILES, width + PATH_TILES, kerb_y, 1),
     ...cover("hall", 0, 0, width, height, 2),
   ];
@@ -207,7 +235,13 @@ export function plan_surround(
     }
   }
   for (let x = -far; x < width + far; x += BAY) {
-    props.push({ id: `kerb:${x}`, sprite: "hall/kerb", x: x + BAY / 2, y: kerb_y, sort_y: -100 });
+    const middle = x + BAY / 2;
+    const lane_y = kerb_y + ROAD_TILES / 2;
+    props.push(
+      { id: `kerb:${x}`, sprite: "hall/kerb", x: middle, y: kerb_y, sort_y: -100 },
+      { id: `lane:${x}`, sprite: "hall/lane", x: middle, y: lane_y, sort_y: -100 },
+      { id: `far:${x}`, sprite: "hall/kerb.far", x: middle, y: far_kerb_y, sort_y: -100 },
+    );
   }
   props.push(...plan_planting(width, height, gates));
   return { ground, props };
@@ -277,6 +311,45 @@ function plan_planting(
   }
   for (let x = 1.5, lamp = 0; x < width + 4; x += 8, lamp += 1) {
     props.push({ id: `lamp:${lamp}`, sprite: "hall/lamp", x, y: height + KERB_OFFSET - 0.5 });
+  }
+  // A second, looser belt behind the first fills the park for wide windows.
+  for (let x = -11.3, index = 0; x < width + 13; x += steps[(index + 3) % steps.length] ?? 5) {
+    const y = -8.4 - (index % 3) * 0.9;
+    props.push({ id: `tree:n2:${index}`, sprite: `hall/tree.${(index + 2) % 3}`, x, y });
+    index += 1;
+  }
+  for (const [side, x] of [
+    ["west", -9.6],
+    ["east", width + 9.6],
+  ] as const) {
+    for (let y = -1.2, row = 0; y < height + 1.6; y += 5.6, row += 1) {
+      const is_on_path = [...gates[side]].some((gate) => Math.abs(gate + 0.5 - y) < 2.2);
+      if (is_on_path) continue;
+      const step = (row % 2) * (side === "west" ? -1.8 : 1.8);
+      props.push({
+        id: `tree:${side}2:${row}`,
+        sprite: `hall/tree.${(row + 2) % 3}`,
+        x: x + step,
+        y,
+      });
+    }
+  }
+  // The far side of the street, a little out of step with the near one.
+  for (let x = -7.5, index = 0; x < width + 11; x += steps[(index + 2) % steps.length] ?? 5) {
+    const y = height + KERB_OFFSET + ROAD_TILES + FAR_PATH_TILES;
+    props.push({
+      id: `tree:s:${index}`,
+      sprite: `hall/tree.${(index + 1) % 3}`,
+      x,
+      y: y + 1.3 + (index % 2) * 0.5,
+    });
+    props.push({
+      id: `shrub:s:${index}`,
+      sprite: `hall/shrub.${(index + 2) % 4}`,
+      x: x + 2.3,
+      y: y + 0.8,
+    });
+    index += 1;
   }
   props.push({ id: "bicycle", sprite: "hall/bicycle", x: width * 0.58, y: height + 1.4 });
   return props;

@@ -243,7 +243,10 @@ def stool(colour=YELLOW):
     """The fixed hawker stool: a round moulded seat on a black post."""
     cylinder((0, 0, 0), 0.085, 0.014, iron())
     cylinder((0, 0, 0), 0.036, 0.42, iron())
-    lathe([(0, 0.405), (0.15, 0.405), (0.172, 0.418), (0.172, 0.44), (0.155, 0.455), (0.06, 0.45), (0, 0.448)], plastic(colour, 0.28))
+    # The seat is a shallow bowl with a rolled rim, scuffed dull where people sit.
+    seat = plastic(colour, 0.24)
+    lathe([(0, 0.405), (0.15, 0.405), (0.174, 0.416), (0.178, 0.436), (0.17, 0.452), (0.156, 0.458), (0.142, 0.454), (0.12, 0.442), (0.07, 0.433), (0.012, 0.431), (0.01, 0.42), (0, 0.42)], seat)
+    cylinder((0, 0, 0.4205), 0.009, 0.004, iron())
 
 
 @item("stacking-stool", 1, 1, spins=1, seat=0.45)

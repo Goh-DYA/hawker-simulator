@@ -187,6 +187,22 @@ def kerb():
         slab(-2, 2, y - 0.03, y + 0.03, 0, 0.003, paint, 0)
 
 
+@piece("kerb.far")
+def far_kerb():
+    """The other side of the street: the same double yellow line below a plain kerb."""
+    for i in range(4):
+        slab(-2 + i, -1.006 + i, 0, 0.18, 0, 0.075, mat("#b7b1a5", rough=0.8, vary=0.12, bump=0.2), 0.008)
+    paint = mat("#d9a92a", rough=0.7, vary=0.25, vary_scale=14)
+    for y in (0.36, 0.5):
+        slab(-2, 2, y - 0.03, y + 0.03, 0, 0.003, paint, 0)
+
+
+@piece("lane")
+def lane():
+    """One worn dash of the white line down the middle of the street."""
+    slab(-1, 1, -0.05, 0.05, 0, 0.003, mat("#d8d6cf", rough=0.7, vary=0.3, vary_scale=18), 0)
+
+
 # --------------------------------------------------------------------------- outside
 
 
@@ -203,7 +219,7 @@ def crown(at, height, turn, tilt=(0, 0)):
 def street_tree(height, spread, limbs, seed):
     """A young rain tree: one trunk that forks above head height into a wide umbrella crown."""
     rng = random.Random(seed)
-    bark = mat("#6e6354", rough=0.95, vary=0.45, vary_scale=16, bump=0.9, bump_scale=26)
+    bark = mat("#6e6354", rough=0.95, vary=0.25, vary_scale=40, bump=0.9, bump_scale=34)
     fork = height * 0.36
     bend = (rng.uniform(-0.1, 0.1), rng.uniform(-0.06, 0.06))
     tube([(0, 0, -0.05), (bend[0], bend[1], fork * 0.5), (0, 0, fork)], 0.15, bark, taper=(1.25, 0.95, 0.85))
@@ -214,7 +230,8 @@ def street_tree(height, spread, limbs, seed):
         way = k * math.tau / limbs + rng.uniform(-0.2, 0.2) + seed
         reach = spread * rng.uniform(0.3, 0.42)
         tip = (reach * math.cos(way), reach * math.sin(way), fork + height * rng.uniform(0.1, 0.17))
-        tube([(0, 0, fork - 0.12), (tip[0] * 0.4, tip[1] * 0.4, fork + 0.12), tip], 0.085, bark, taper=(1.0, 0.8, 0.45))
+        # The limb climbs into its crown, so no bare end shows below the leaves.
+        tube([(0, 0, fork - 0.12), (tip[0] * 0.22, tip[1] * 0.22, fork + height * 0.06), (tip[0] * 0.6, tip[1] * 0.6, tip[2] + height * 0.08)], 0.085, bark, taper=(1.0, 0.75, 0.2))
         # Each limb carries a whole scanned crown, sunk so that its own bare stem is hidden.
         lean = rng.uniform(0.22, 0.4)
         sink = height * 0.18
@@ -223,8 +240,8 @@ def street_tree(height, spread, limbs, seed):
 
 
 piece("tree.0")(lambda: street_tree(5.2, 3.6, 6, 1))
-piece("tree.1")(lambda: street_tree(4.7, 3.2, 6, 4))
-piece("tree.2")(lambda: street_tree(5.8, 4.2, 7, 9))
+piece("tree.1")(lambda: street_tree(4.7, 3.2, 6, 11))
+piece("tree.2")(lambda: street_tree(5.8, 4.2, 7, 12))
 
 
 def shrub(seed):
