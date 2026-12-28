@@ -371,6 +371,9 @@ export function create_game(
       pixelArt: false,
       roundPixels: false,
       mipmapFilter: "LINEAR_MIPMAP_LINEAR",
+      // Phaser picks a batch's texture by comparing an interpolated number exactly, so parts of a
+      // turning sprite (fan blades) can vanish. One texture per batch leaves nothing to compare.
+      maxTextures: 1,
       powerPreference: settings.quality === "standard" ? "high-performance" : "low-power",
     },
     scale:
