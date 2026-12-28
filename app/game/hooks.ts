@@ -377,6 +377,7 @@ export function useHawkerRuntime(options: HawkerRuntimeOptions): HawkerRuntime {
           settings: preferences.values.settings,
           initialStates,
           createWorldSeed: create_random_world_seed,
+          artBaseUrl: "/art",
           onSnapshot(nextSnapshot) {
             optionsRef.current.onSnapshot(nextSnapshot);
             audioRef.current?.setGameplayState(

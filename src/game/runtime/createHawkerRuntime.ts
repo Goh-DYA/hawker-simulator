@@ -28,6 +28,8 @@ import { compute_dish_mastery_rank, nutritionVisualKeyForVariant } from "./nutri
 import { visualRecipeForDishVariant } from "./visuals/dish";
 import { placeable_spec, stall_spec } from "./render/world";
 import { load_runtime_save, type LoadedRuntimeSave } from "./saves";
+import type { ArtLibrary } from "./render/baked/library";
+import { definition_thumbnail, dish_thumbnail, load_art } from "./render/baked/startup";
 import type { LabelSink, OverlayContext } from "./render/context";
 import {
   create_interaction_state,
@@ -40,8 +42,6 @@ import {
   type InteractionContext,
 } from "./interaction";
 import {
-  CAMERA_MAX_ZOOM,
-  CAMERA_MIN_ZOOM,
   create_game,
   create_scene_class,
   LOWER_END_FPS_LIMIT,
@@ -338,7 +338,21 @@ export async function createHawkerRuntime(
     };
   }
 
+  let art: ArtLibrary | undefined;
+  if (options.artBaseUrl) {
+    try {
+      const stall_ids = Object.values(session.state.objects)
+        .map(({ definitionId }) => definitionId)
+        .filter((definition_id) => session.catalog.placeables[definition_id]?.kind === "stall");
+      art = await load_art(options.artBaseUrl, stall_ids);
+    } catch (error) {
+      console.warn("[runtime] rendered art unavailable, using the painters", error);
+    }
+  }
+
   const HawkerScene = create_scene_class(PhaserRuntime, {
+    art,
+    getStepFraction: () => session.state.accumulatorMs / session.state.config.fixedStepMs,
     parent: options.parent,
     initialFrameAt: initial_frame_at,
     getMap: () => session.state.map,
@@ -357,10 +371,7 @@ export async function createHawkerRuntime(
   }, options.settings);
 
   function zoomBy(delta: number) {
-    if (!activeScene) return;
-    activeScene.cameras.main.setZoom(
-      PhaserRuntime.Math.Clamp(activeScene.cameras.main.zoom + delta, CAMERA_MIN_ZOOM, CAMERA_MAX_ZOOM),
-    );
+    activeScene?.zoom_by(delta);
   }
 
   const game = create_game(PhaserRuntime, options.parent, options.settings, HawkerScene);
@@ -369,6 +380,7 @@ export async function createHawkerRuntime(
   const controller: RuntimeController = {
     destroy() {
       game.destroy(true);
+      art?.detach();
       activeScene = undefined;
     },
     selectBuildItem(itemId) {
@@ -671,6 +683,7 @@ export async function createHawkerRuntime(
       return accepted;
     },
     renderPreview(definitionId) {
+      if (art && options.artBaseUrl) return definition_thumbnail(options.artBaseUrl, definitionId);
       const definition = session.catalog.placeables[definitionId];
       const visual = session.visuals[definitionId];
       if (!activeScene || !definition || !visual) return undefined;
@@ -683,6 +696,7 @@ export async function createHawkerRuntime(
       );
     },
     renderDishPreview(dishId, variantId) {
+      if (art && options.artBaseUrl) return dish_thumbnail(options.artBaseUrl, art, dishId, variantId);
       const dish = DISH_BY_ID.get(dishId);
       if (!activeScene || !dish) return undefined;
       const visualKey = nutritionVisualKeyForVariant(dishId, variantId ?? session.activeDishVariants[dishId]);

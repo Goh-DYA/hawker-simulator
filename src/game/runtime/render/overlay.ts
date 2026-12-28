@@ -12,6 +12,7 @@ import type Phaser from "phaser";
 import {
   getBlockedTileKeys,
   getObjectOccupiedTiles,
+  type PlacedObject,
   getSeatLocations,
   getTile,
   get_navigation_reserved_points,
@@ -23,6 +24,8 @@ import {
 
 import { OVERHANG, type PaintFrame } from "../art/specs";
 import { TILE_SIZE } from "../world";
+import { placeable_key, stall_key } from "./baked/keys";
+import type { ArtLibrary, ArtSprite } from "./baked/library";
 import type { OverlayContext } from "./context";
 import { boundsForObject, DEPTH_OVERLAY, renderedCustomerPosition } from "./geometry";
 import { SpriteSlot, type ImageFactory } from "./sprites";
@@ -60,6 +63,7 @@ export class OverlayView {
   constructor(
     scene: OverlaySceneSurface,
     private readonly studio: TextureStudio,
+    private readonly art?: ArtLibrary,
   ) {
     this.graphics = scene.add.graphics();
     this.graphics.setDepth(DEPTH_OVERLAY);
@@ -290,6 +294,21 @@ export class OverlayView {
             bounds.height - 2,
             7,
           );
+          const ghost_look = {
+            originX: 0,
+            originY: 0,
+            depth: DEPTH_OVERLAY - 1,
+            alpha: result.valid ? 0.78 : 0.55,
+            tint: result.valid ? 0xffffff : 0xffb3a3,
+          };
+          const rendered = context.frame.isHighContrast ? undefined : this.rendered_ghost(candidate, visual.category === "stall");
+          if (rendered) {
+            const x = bounds.centreX + rendered.x;
+            const y = bounds.centreY + rendered.y;
+            this.ghost ??= new SpriteSlot(this.createImage(x, y, rendered.key, rendered.frame));
+            this.ghost.apply({ ...ghost_look, key: rendered.key, frame: rendered.frame, x, y, scale: rendered.scale });
+            return;
+          }
           const { width, height } = definition.footprint;
           const spec =
             visual.category === "stall"
@@ -320,12 +339,8 @@ export class OverlayView {
             key: painted.key,
             x: left,
             y: top,
-            originX: 0,
-            originY: 0,
+            ...ghost_look,
             scale: painted.scale,
-            depth: DEPTH_OVERLAY - 1,
-            alpha: result.valid ? 0.78 : 0.55,
-            tint: result.valid ? 0xffffff : 0xffb3a3,
           });
           ghostShown = true;
         }
@@ -405,6 +420,15 @@ export class OverlayView {
       );
     }
     if (!ghostShown) this.ghost?.hide();
+  }
+
+  /** Finds the rendered sprite of the object being placed, if there is rendered art. */
+  private rendered_ghost(candidate: PlacedObject, is_stall: boolean): ArtSprite | undefined {
+    const { art } = this;
+    if (!art) return undefined;
+    const { definitionId, rotation } = candidate;
+    const key = is_stall ? stall_key(definitionId, rotation) : placeable_key(art.manifest, definitionId, rotation);
+    return art.sprite(key) ?? art.sprite(`${key}.0`);
   }
 
   private draw_debug(context: OverlayContext): void {

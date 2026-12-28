@@ -271,12 +271,15 @@ function place_meal_on_top(
  * @param context - The render context; its snapshot objects, visuals and catalog locate tables.
  * @param customerX - World x of the customer (the seat tile's centre).
  * @param customerY - World y of the customer (the seat tile's centre).
+ * @param resolve_top - Gives the top of a table drawn from rendered art; the painter's own top is
+ *   used without it, or when it returns undefined.
  * @returns The plate position, its sort line and the point the diner faces.
  */
 export function nearest_table_meal_anchor(
   context: Pick<RenderContext, "snapshot" | "visuals" | "catalog">,
   customerX: number,
   customerY: number,
+  resolve_top?: (object: PlacedObject, bounds: ObjectVisualBounds) => TableTop | undefined,
 ): MealAnchor {
   const { snapshot, visuals, catalog } = context;
   let best:
@@ -327,7 +330,7 @@ export function nearest_table_meal_anchor(
     "table",
     PLACEABLE_BY_ID.get(object.definitionId)?.tags,
   );
-  const top = table_top(box, recipe);
+  const top = resolve_top?.(object, bounds) ?? table_top(box, recipe);
   const meal = place_meal_on_top(top, bounds, customerX, customerY, isBeside);
   return {
     x: meal.x,

@@ -501,6 +501,11 @@ export interface RuntimeOptions {
    * reset). Without it every new centre uses the launch world seed.
    */
   createWorldSeed?: () => number;
+  /**
+   * Folder the rendered art is served from. Without it, or when it cannot be loaded, the hall is
+   * drawn by the canvas painters.
+   */
+  artBaseUrl?: string;
   onSnapshot(snapshot: RuntimeSnapshot): void;
   onEvent(event: RuntimeEvent): void;
   onPersistentChange(state: unknown): void;
