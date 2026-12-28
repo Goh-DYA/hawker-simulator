@@ -1,7 +1,7 @@
 # Art Bible
 
-Status: "Kopitiam Noon" painted-sprite direction implemented (October 2026, [ADR 0005](../decisions/0005-painted-sprite-rendering.md)); human visual and cultural review pending
-Selected direction: painted, illustrated 2D sprites generated from code-native recipes; a 3/4 oblique view over the square grid
+Status: rendered-sprite direction implemented (December 2026, [ADR 0011](../decisions/0011-rendered-sprite-art.md)); human visual, cultural and similarity review pending
+Selected direction: sprites rendered from 3D models of a classic hawker centre, in a 3/4 oblique view over the square grid. The painted sprites of [ADR 0005](../decisions/0005-painted-sprite-rendering.md) remain as the fallback and the high-contrast view
 
 ## Decision comparison
 
@@ -30,7 +30,24 @@ The selected pairing gives unambiguous footprints and interaction cells, minimal
 - Depict a contemporary, cared-for communal space with practical infrastructure.
 - Procedural/code-native graphics are an intentional final medium when they meet consistency and review gates; debug boxes and text labels are not final art.
 
-## Painted sprite medium
+## Rendered sprite medium
+
+Every stall, placeable, person, dish and piece of the building is a 3D model in `tools/bake/`, path-traced in Blender into a sprite and packed into `public/art/`. The rules the models follow:
+
+- **Scale.** One Blender unit is one tile, about one metre. Furniture keeps real sizes; people stand 1.2 to 1.4 times life size and dishes about 1.4 times, so both read at play zoom.
+- **Projection.** The camera is orthographic and looks north from 55 degrees above the floor. A square tile stays square on screen, and a point `z` tiles high is drawn `0.7 z` tiles further up (`HEIGHT_SCALE`). Footprints stay exact on the grid.
+- **Light.** One soft sun from the north-west under a bright, slightly cool roof, with a warm bounce from below. Shadows fall to the south-east and are part of the sprite, except those of people and of things hung from the roof, which are separate sprites on the floor. Shiny surfaces reflect a dim hall rather than an open sky, which is what keeps stainless steel grey.
+- **Materials.** Laminate, melamine, stainless steel, zinc, glazed and quarry tile, teak, rattan, moulded plastic, cloth and foliage each have a recipe in `kit.py`. Colour varies slightly within a surface; nothing real is one flat tone.
+- **Setting.** A classic centre: green and orange laminate tables, yellow stools on black posts, terracotta walkways between grey seating bays, lightbox signs with food photographs, tiled low walls with terracotta coping, orange roof steel, and rain trees, planting, a covered drain and a road outside. It is built from features shared by many centres and copies no single one; every name on a sign is fictional.
+- **People.** Twenty-six guests, eighteen stallholders and three cleaners, varied in age, build, skin tone, hair and dress. Who a guest is depends on their ID alone, never on their persona, spending or health condition.
+- **Food.** Each dish is modelled from its ingredients in the ware it is served in, at three stages from full to nearly finished. The menu boards and the HUD use photographs of the same models.
+- **Motion.** People move between simulation ticks at the display's frame rate, with a twelve-frame walk whose stride follows the ground covered. Fans, water, steam and the light on the hall move by the simulation clock, so pausing freezes them, and reduced motion holds them still.
+- **On-map guidance.** Queue lines, reserved seats and waiting times are drawn on the floor, as tape and rings under people's feet. Only the symbols that ask something of the player float above a guest's head; selecting a guest shows theirs at any time.
+- **Rotation.** Every rotation is rendered on its own, because the light does not turn with the object.
+
+`tools/bake/README.md` explains how to bake and pack. The rest of this document describes the painted view where it says so, and both views otherwise.
+
+## Painted sprite medium (fallback and high contrast)
 
 The art is painted once per texture by pure Canvas 2D painters (`src/game/runtime/art/`) and drawn as retained Phaser sprites, instead of being redrawn from vector primitives every tick. The audit, direction, palette and work packages are in [VISUAL_OVERHAUL_PLAN.md](VISUAL_OVERHAUL_PLAN.md). The rules the painters follow:
 
@@ -84,7 +101,7 @@ Never encode cuisine, customer identity, satisfaction, or accessibility need thr
 - Facilities: industrial rounded rectangles, explicit opening/handle symbols.
 - Plants/decor: organic clusters and asymmetry, secondary to navigation.
 - UI icons: 2-pixel-equivalent rounded stroke, solid state fill, 24-pixel minimum source box.
-- Food: vessel first, then two or three ingredient/color shapes and steam/highlight; no photorealism.
+- Food: vessel first, then the two or three ingredients that identify the dish, and steam or a highlight.
 
 ## Character system
 
@@ -110,7 +127,7 @@ All runtime animation definitions must additionally specify facing, pivot, prop 
 
 ## Environment theme: Community Courtyard
 
-A fictional sheltered neighbourhood centre uses pale terrazzo-like floor shapes, teal structural bands, warm stall fronts, communal tables, ceiling fans, practical lighting, tray-return stations, hand-wash points, plants, and expansion bays suggested by shuttered perimeter panels. It references functions and spatial patterns, not a specific real centre.
+A fictional sheltered neighbourhood centre uses terracotta and grey floor tiles, orange roof steel, tiled low walls, warm stall fronts, communal tables, ceiling fans, practical lighting, tray-return stations, hand-wash points, plants, and expansion bays suggested by shuttered perimeter panels. It references functions and spatial patterns, not a specific real centre.
 
 Starting, early, mid, and late layouts reuse the same kit. The tutorial starts with two stalls, a small communal seating cluster, clear entrance spine, tray return, bin, and hand-wash cue. Early layouts add one bay and a second seating pattern; midgame introduces cross-aisles, queue shaping, and ambience zones; late layouts use the full perimeter while retaining multiple exits and readable service lanes. Expansion changes boundary treatment rather than introducing another theme.
 
