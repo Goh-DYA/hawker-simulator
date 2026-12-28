@@ -6,29 +6,58 @@ fresh serving and the half-eaten plates seen during a meal.
 
 from __future__ import annotations
 
+import colorsys
 import math
 import random
 from collections.abc import Callable, Sequence
 
+import kit
 import numpy as np
-
 from kit import *  # noqa: F403
 from plants import blade, leaf_mat
 
 LEFT = 1.0
+# Colour of the melamine for the dish being built; None keeps each builder's own ware.
+WARE: str | None = None
 WHITE = "#f4f1ea"
 TAU = 2 * math.pi
 
 # --------------------------------------------------------------------------- vessels
 
 
+def mat(colour, **finish):  # noqa: F811
+    """The kit's material, richer in colour and less mirror-like: small wet food under a bright
+    roof otherwise reflects so much sky that gravies turn pink."""
+
+    def rich(value):
+        if not isinstance(value, str):
+            return value
+        h, sat, val = colorsys.rgb_to_hsv(*(int(value[i : i + 2], 16) / 255 for i in (1, 3, 5)))
+        boost = 1.0 if sat < 0.22 else 1.14
+        return "#" + "".join(f"{round(c * 255):02x}" for c in colorsys.hsv_to_rgb(h, min(1, sat * boost), val))
+
+    finish["coat"] = finish.get("coat", 0.0) * 0.4
+    finish["rough"] = max(0.14, finish.get("rough", 0.5))
+    if finish.get("second"):
+        finish["second"] = rich(finish["second"])
+    material = kit.mat(rich(colour), **finish)
+    material.node_tree.nodes["Principled BSDF"].inputs["Specular IOR Level"].default_value = 0.22
+    return material
+
+
+def deep(colour, by=0.84):
+    """A liquid's colour seen in depth: a little darker than a thin smear of it."""
+    return "#" + "".join(f"{round(int(colour[i : i + 2], 16) * by):02x}" for i in (1, 3, 5))
+
+
 def ceramic(colour=WHITE):
     """Glazed ceramic or melamine."""
-    return mat(colour, rough=0.16, coat=0.6)
+    return kit.mat(colour, rough=0.16, coat=0.6)
 
 
 def plate(colour=WHITE, r=0.128, rim=None):
     """A shallow round plate; returns the height food sits at."""
+    colour, rim, r = WARE or colour, None if WARE else rim, r * 0.88
     lathe([(0, 0), (r * 0.6, 0), (r * 0.66, 0.004), (r, 0.018), (r * 0.985, 0.022), (r * 0.7, 0.009), (r * 0.62, 0.006), (0, 0.006)], ceramic(colour), sides=72)
     if rim:
         ring_line(r * 0.95, 0.0205, 0.0014, rim)
@@ -43,6 +72,7 @@ def ring_line(r, z, thick, colour):
 
 def oval(colour=WHITE, a=0.15, b=0.105, rim=None):
     """An oval zi char plate."""
+    colour, rim, a, b = WARE or colour, None if WARE else rim, a * 0.9, b * 0.9
     obj = lathe([(0, 0), (0.6, 0), (0.66, 0.004), (1, 0.018), (0.985, 0.022), (0.72, 0.009), (0.62, 0.006), (0, 0.006)], ceramic(colour), sides=72)
     obj.scale = (a, b, 1)
     if rim:
@@ -54,6 +84,8 @@ def oval(colour=WHITE, a=0.15, b=0.105, rim=None):
 
 def bowl(colour=WHITE, r=0.098, h=0.066, rim=None, inside=None):
     """A deep noodle bowl; returns the level a broth fills to."""
+    if WARE and r > 0.06:
+        colour, rim = WARE, None
     lathe([(0, 0), (r * 0.45, 0), (r * 0.47, 0.006), (r * 0.8, h * 0.42), (r, h), (r * 0.965, h), (r * 0.77, h * 0.45), (r * 0.4, 0.012), (0, 0.012)], ceramic(colour), sides=72)
     if inside:
         lathe([(r * 0.955, h * 0.985), (r * 0.76, h * 0.46), (r * 0.4, 0.013), (0, 0.013)], ceramic(inside), sides=72)
@@ -71,7 +103,7 @@ def broth(colour, r=0.098, h=0.066, clear=0.0, oil=None, seed=1):
     """A liquid surface; ``oil`` adds glistening droplets of a colour."""
     z = level(h)
     reach = r * (0.62 + 0.38 * min(1, (z / h - 0.42) / 0.58)) * 0.97
-    slop = mat(colour, rough=0.05, coat=1.0, alpha=1 - clear, vary=0.12, vary_scale=14)
+    slop = mat(deep(colour), rough=0.05, coat=1.0, alpha=1 - clear, vary=0.12, vary_scale=14)
     cylinder((0, 0, z - 0.004), reach, 0.004, slop, bevel=0.001, sides=64)
     if clear:
         cylinder((0, 0, z - 0.02), reach * 0.93, 0.004, mat(colour, rough=0.4), bevel=0.001)
@@ -772,7 +804,7 @@ def lontong():
 
 @dish("nyonya-laksa")
 def laksa():
-    z = soup_noodles("#f6efe0", "#e07a2c", 0.0024, oil="#c23a10", count=34, seed=5, colour="#eef1f2", rim="#2b5c9a")
+    z = soup_noodles("#f6efe0", "#cf641a", 0.0024, oil="#c23a10", count=34, seed=5, colour="#eef1f2", rim="#2b5c9a")
     prawn(-0.026, 0.022, z + 0.004, 0.4)
     prawn(0.018, 0.034, z + 0.004, -0.7)
     tofu_puffs([(0.036, 0.004, z + 0.005), (0.026, -0.022, z + 0.006), (-0.044, -0.012, z + 0.004)], 0.016)
@@ -1274,7 +1306,7 @@ def grilled_squid():
 @dish("yong-tau-foo", "ytf-clear-noodles", "ytf-clear-mixed", "ytf-clear-fried", "ytf-laksa-boiled", "ytf-laksa-fried", "ytf-laksa-mixed", "ytf-laksa-noodles")
 def yong_tau_foo(v):
     is_laksa = "laksa" in v
-    soup = "#e07a2c" if is_laksa else "#dccfa4"
+    soup = "#cf641a" if is_laksa else "#dccfa4"
     oil = "#c23a10" if is_laksa else "#efe3b0"
     if v.endswith("noodles"):
         z = soup_noodles("#f6f2e6", soup, 0.0022, 1, 0 if is_laksa else 0.5, oil, 36, 5, "#eef1f2", "#2f7a4a")

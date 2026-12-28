@@ -17,8 +17,24 @@ import kit
 import sheets
 
 # Dishes are drawn a little over life size, so a meal still reads from across the hall.
-WORLD_SCALE = 1.32
+WORLD_SCALE = 1.42
 PHOTO_RATIO = 12
+
+# Stalls that serve on coloured melamine, as many older centres do.
+WARE = {
+    "bak-chor-mee": "#e4601c",
+    "fishball-mee-pok": "#e4601c",
+    "fried-carrot-cake": "#3f9a4c",
+    "char-kway-teow": "#e79fb0",
+    "economic-rice": "#f3c22e",
+    "mee-goreng-mamak": "#2f8fc4",
+    "mee-soto": "#5fb36a",
+    "ban-mian": "#f3c22e",
+    "prawn-noodle-soup": "#2f8fc4",
+    "nasi-goreng": "#7cc0a0",
+    "wanton-mee": "#e79fb0",
+    "gado-gado": "#f3c22e",
+}
 
 
 def shot(name: str, left: float) -> sheets.Shot:
@@ -26,6 +42,7 @@ def shot(name: str, left: float) -> sheets.Shot:
 
     def build() -> None:
         food.LEFT = left
+        food.WARE = WARE.get(name.split("~")[0])
         kit.group(food.DISHES[name], scale=WORLD_SCALE)
 
     stage = {1.0: 0, 0.62: 1, 0.28: 2}[left]

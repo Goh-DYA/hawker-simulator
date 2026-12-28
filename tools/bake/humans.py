@@ -309,7 +309,7 @@ def apron(body: bpy.types.Object, rig: bpy.types.Object, tone: str) -> None:  # 
     for r in range(rows + 1):
         z = top + (bottom - top) * r / rows
         t = r / rows
-        half = 0.1 + 0.075 * min(1, max(0, (t - 0.12) / 0.2)) - (0.0 if t < 0.95 else 0.004)
+        half = 0.12 + 0.085 * min(1, max(0, (t - 0.12) / 0.2)) - (0.0 if t < 0.95 else 0.004)
         row = []
         for c in range(cols + 1):
             x = half * (c / cols * 2 - 1)
@@ -327,7 +327,7 @@ def apron(body: bpy.types.Object, rig: bpy.types.Object, tone: str) -> None:  # 
                 near = min(known, key=lambda k: abs(k - c)) if known else c
                 inside = known and min(known) < c < max(known)
                 p[1] = front + 0.012 if inside or not known else row[near][1] + 0.02 * abs(near - c)
-        curve = [front + 0.075 * (abs(c - middle) / middle) ** 2.4 for c in range(cols + 1)]
+        curve = [front + 0.125 * (abs(c - middle) / middle) ** 2.4 for c in range(cols + 1)]
         for c, p in enumerate(row):
             p[1] = min(p[1], curve[c])
             if r and p[2] < hip + 0.12:
@@ -514,10 +514,22 @@ def working(frame: int) -> Pose:
     lift = (0.0, 0.6, 1.0, 0.45)[frame % 4]
     pose["spine03"] = (8, 0, 0)
     pose["neck01"] = (4, 0, 0)
-    pose["upperarm01.L"] = (-34, ARM_DOWN - 4, 0)
-    pose["lowerarm01.L"] = (-52, 0, -14)
-    pose["upperarm01.R"] = (-30 - 14 * lift, -(ARM_DOWN - 6), 0)
-    pose["lowerarm01.R"] = (-50 - 30 * lift, 0, 16)
+    pose["upperarm01.L"] = (-6, ARM_DOWN - 2, 0)
+    pose["lowerarm01.L"] = (-56, 0, -22)
+    pose["upperarm01.R"] = (-4 - 12 * lift, -(ARM_DOWN - 4), 0)
+    pose["lowerarm01.R"] = (-52 - 20 * lift, 0, 14)
+    return pose
+
+
+def glancing() -> Pose:
+    """Standing at ease with the weight on one leg, looking aside."""
+    pose = relaxed()
+    pose["neck01"] = (-6, 0, 16)
+    pose["head"] = (0, 0, 10)
+    pose["upperleg01.L"] = (-5, LEGS_IN, 4)
+    pose["lowerleg01.L"] = (9, 0, 0)
+    pose["foot.L"] = (-4, 0, 0)
+    pose["spine03"] = (1, 0, 3)
     return pose
 
 
@@ -527,10 +539,10 @@ def serving(frame: int) -> Pose:
     reach = (0.0, 1.0)[frame % 2]
     pose["spine03"] = (5 + 2 * reach, 0, 0)
     pose["neck01"] = (-6, 0, 6 * reach)
-    pose["upperarm01.R"] = (-34 - 10 * reach, -(ARM_DOWN - 4), 0)
-    pose["lowerarm01.R"] = (-42 + 8 * reach, 0, 6)
-    pose["upperarm01.L"] = (-16, ARM_DOWN, 0)
-    pose["lowerarm01.L"] = (-48, 0, -20)
+    pose["upperarm01.R"] = (-6 - 22 * reach, -(ARM_DOWN - 2), 0)
+    pose["lowerarm01.R"] = (-58 + 16 * reach, 0, 8)
+    pose["upperarm01.L"] = (-2, ARM_DOWN, 0)
+    pose["lowerarm01.L"] = (-54, 0, -24)
     return pose
 
 

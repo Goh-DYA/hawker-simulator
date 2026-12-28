@@ -1,0 +1,783 @@
+"""Models of the eighteen stalls, open and shut, for each of the four rotations.
+
+A stall is a cutaway: its roof and front fascia are left off so the kitchen shows, and the sign
+leans back over the rear wall where the camera can read it. The kitchen is modelled once, facing
+south, and turned with the stall; the walls and the sign are arranged for each rotation.
+"""
+
+from __future__ import annotations
+
+import math
+import random
+from collections.abc import Callable
+from dataclasses import dataclass
+
+import food
+import signage
+from furniture import bottle, bowl_stack, chopsticks, plate_stack, tray_stack, tub
+from kit import *  # noqa: F403
+
+SIDES = ("south", "west", "north", "east")
+COUNTER_Z = 0.9
+COUNTER_DEEP = 0.56
+WALL_Z = 1.18
+VENDOR_BACK = 0.36  # how far behind the counter the stallholder stands
+SLOT_STEP = 0.36
+SLOTS = 5
+
+
+@dataclass(frozen=True)
+class Stall:
+    """One stall: its size, its colours, what the sign says and what the kitchen holds."""
+
+    id: str
+    name: str
+    line: str
+    unit: str
+    width: int
+    depth: int
+    service: int
+    colours: tuple[str, str, str]
+    dishes: tuple[str, ...]
+    case: Callable[[float, float], None]
+    bench: Callable[[float], None]
+    hangs: Callable[[float, float], None] | None = None
+
+    @property
+    def service_x(self) -> float:
+        """Where the stallholder stands along the counter."""
+        return self.service + 0.5 - self.width / 2
+
+
+# --------------------------------------------------------------------------- kitchen gear
+
+
+def pot(x, y, z, r=0.15, h=0.17, fill=None, lid=False, body=None):
+    """A stainless stock pot, open with something in it or lidded."""
+    body = body or steel(0.24)
+    obj = lathe([(0, 0), (r * 0.97, 0), (r, 0.012), (r, h), (r * 1.04, h + 0.006), (r * 0.95, h + 0.006), (r * 0.94, h - 0.03), (0, h - 0.03)], body, sides=40)
+    obj.location = (x, y, z)
+    for s in (-1, 1):
+        tube([(x + s * r, y - 0.03, z + h * 0.75), (x + s * (r + 0.035), y - 0.03, z + h * 0.78), (x + s * (r + 0.035), y + 0.03, z + h * 0.78), (x + s * r, y + 0.03, z + h * 0.75)], 0.007, body)
+    if lid:
+        ball((x, y, z + h), (r * 0.99, r * 0.99, r * 0.22), body, 3)
+        cylinder((x, y, z + h + r * 0.2), 0.02, 0.025, plastic("#1c1d1f"), sides=16)
+    elif fill:
+        cylinder((x, y, z + h - 0.045), r * 0.93, 0.02, food.mat(fill, rough=0.14, coat=0.8, vary=0.25, vary_scale=16), bevel=0.002)
+
+
+def ladle(x, y, z, lean=0.4, turn=0.0):
+    """A ladle resting in a pot."""
+    group(lambda: (tube([(0, 0, 0), (0.05, 0, 0.13), (0.1, 0, 0.27)], 0.007, steel()), ball((0, 0, -0.005), (0.03, 0.03, 0.02), steel())), (x, y, z), turn, tilt=(lean * 0.3, 0))
+
+
+def gn_tray(x, y, z, w, d, heap_of: Callable[[float, float, float], None] | None = None):
+    """A gastronorm tray with food in it."""
+    metal = steel(0.2)
+    slab(x - w / 2, x + w / 2, y - d / 2, y + d / 2, z, z + 0.012, metal, 0.003)
+    for x0, x1, y0, y1 in ((-w / 2, w / 2, d / 2 - 0.012, d / 2), (-w / 2, w / 2, -d / 2, -d / 2 + 0.012), (-w / 2, -w / 2 + 0.012, -d / 2, d / 2), (w / 2 - 0.012, w / 2, -d / 2, d / 2)):
+        slab(x + x0, x + x1, y + y0, y + y1, z, z + 0.05, metal, 0.002)
+    if heap_of:
+        heap_of(x, y, z + 0.02)
+
+
+def range_top(x, y, w=0.9, d=0.56, burners=2, has_flame=True):
+    """A steel wok range with ring burners."""
+    slab(x - w / 2, x + w / 2, y - d / 2, y + d / 2, 0.08, 0.84, steel(0.3), 0.012)
+    slab(x - w / 2 - 0.01, x + w / 2 + 0.01, y - d / 2 - 0.015, y + d / 2, 0.84, 0.88, steel(0.22), 0.008)
+    slab(x - w / 2, x + w / 2, y + d / 2 - 0.05, y + d / 2, 0.88, 1.06, steel(0.26), 0.006)
+    for i in range(burners):
+        bx = x - w / 2 + w * (i + 0.5) / burners
+        ring = lathe([(0.11, 0), (0.165, 0), (0.165, 0.035), (0.12, 0.045), (0.11, 0)], mat("#1a1b1d", rough=0.6, metal=0.4), sides=36)
+        ring.location = (bx, y - 0.02, 0.88)
+        if has_flame:
+            for k in range(14):
+                a = k * math.tau / 14
+                blade_tip = cylinder((bx + 0.115 * math.cos(a), y - 0.02 + 0.115 * math.sin(a), 0.905), 0.011, 0.05, mat("#4a8dff", emit=2.2, alpha=0.75), top=0.001, sides=8)
+                del blade_tip
+        for s in (-1, 1):
+            knob = cylinder((bx + s * 0.09, y - d / 2 - 0.03, 0.74), 0.022, 0.03, plastic("#1b1c1e"), sides=16)
+            knob.rotation_euler.x = math.pi / 2
+
+
+def wok(x, y, z, r=0.21, fill: Callable[[], None] | None = None):
+    """A seasoned carbon-steel wok with a handle."""
+    iron = mat("#1b1a1a", rough=0.38, metal=0.7, vary=0.3, vary_scale=8)
+    obj = lathe([(0, 0), (r * 0.5, 0.02), (r * 0.85, 0.065), (r, 0.105), (r * 0.975, 0.108), (r * 0.82, 0.072), (r * 0.48, 0.03), (0, 0.012)], iron, sides=56)
+    obj.location = (x, y, z)
+    tube([(x + r * 0.95, y - 0.05, z + 0.1), (x + r + 0.2, y - 0.14, z + 0.15)], 0.014, wood("#7a4d28", "#54331a"), is_smooth=False)
+    if fill:
+        group(fill, (x, y, z + 0.045), scale=1.35)
+
+
+def noodle_boiler(x, y):
+    """A steel noodle boiler with strainer baskets hanging in the water."""
+    slab(x - 0.32, x + 0.32, y - 0.27, y + 0.27, 0.06, 0.94, steel(0.26), 0.014)
+    slab(x - 0.28, x + 0.28, y - 0.22, y + 0.2, 0.94, 0.945, food.mat("#cfd2c4", rough=0.14, coat=1.0), 0)
+    for i in range(4):
+        bx, by = x - 0.14 + (i % 2) * 0.28, y - 0.12 + (i // 2) * 0.21
+        obj = lathe([(0, 0), (0.05, 0), (0.075, 0.07), (0.07, 0.07), (0.046, 0.006), (0, 0.006)], mat("#c4c8c8", rough=0.35, metal=0.9), sides=24)
+        obj.location = (bx, by, 0.93)
+        if i % 2:
+            food.noodles(bx, by, 0.96, 0.055, 0.055, 0.02, "#efcf7a", 24, 0.004)
+        tube([(bx + 0.07, by - 0.03, 0.99), (bx + 0.17, by - 0.15, 1.05)], 0.009, wood("#a5703f"), is_smooth=False)
+
+
+def bench_top(w, y, d=0.56, z=0.88):
+    """A stainless work bench with an under-shelf holding tubs and sacks."""
+    slab(-w / 2, w / 2, y - d / 2, y + d / 2, z - 0.045, z, steel(0.24), 0.008)
+    for x in (-w / 2 + 0.04, w / 2 - 0.04):
+        for dy in (-d / 2 + 0.05, d / 2 - 0.05):
+            cylinder((x, y + dy, 0), 0.018, z - 0.04, chrome(), sides=14)
+    slab(-w / 2 + 0.03, w / 2 - 0.03, y - d / 2 + 0.05, y + d / 2 - 0.03, 0.22, 0.245, steel(0.3), 0.004)
+    rng = random.Random(int(w * 100))
+    x = -w / 2 + 0.22
+    while x < w / 2 - 0.2:
+        kind = rng.randrange(4)
+        if kind == 0:
+            tub(x, y - 0.03, 0.245, 0.14, 0.2, plastic(rng.choice(("#c0341f", "#2f6db0", "#2f8a5a"))), mat("#efe9da", rough=0.8))
+        elif kind == 1:
+            ball((x, y, 0.37), (0.15, 0.12, 0.15), mat("#e6ddc8", rough=0.9, bump=0.4, bump_scale=60), 3, 0.05, 3)
+        elif kind == 2:
+            slab(x - 0.15, x + 0.15, y - 0.15, y + 0.12, 0.245, 0.46, plastic(rng.choice(("#d9a02b", "#2f6db0", "#cfd3d4"))), 0.014)
+        else:
+            pot(x, y - 0.02, 0.245, 0.13, 0.2, lid=True)
+        x += 0.36
+
+
+def sink(x, y, z=0.88):
+    """A basin with a swan-neck tap and drying plates."""
+    slab(x - 0.2, x + 0.2, y - 0.19, y + 0.15, z - 0.002, z + 0.004, mat("#3c4043", rough=0.25, metal=0.9), 0.03)
+    slab(x - 0.17, x + 0.17, y - 0.16, y + 0.12, z + 0.004, z + 0.006, mat("#73797c", rough=0.2, metal=0.9), 0.03)
+    tube([(x, y + 0.2, z), (x, y + 0.2, z + 0.26), (x, y + 0.12, z + 0.31), (x, y + 0.04, z + 0.25)], 0.012, chrome())
+    bottle(x + 0.24, y + 0.16, z, "#e8c62a", 0.18)
+
+
+def shelf_ware(x, y, z, seed=1, tones=("#f2f1ec", "#e4601c", "#3f9a4c")):
+    """Stacks of plates and bowls."""
+    rng = random.Random(seed)
+    for i in range(3):
+        if i % 2 == 0:
+            plate_stack(x + i * 0.24, y, z, rng.randint(9, 15), 0.105, tones[i % len(tones)])
+        else:
+            bowl_stack(x + i * 0.24, y, z, rng.randint(6, 9), 0.09, tones[i % len(tones)])
+
+
+def rice_cooker(x, y, z, is_open=False):
+    """A big commercial rice cooker."""
+    cylinder((x, y, z), 0.17, 0.2, mat("#d9dcdd", rough=0.3, metal=0.5), bevel=0.02)
+    if is_open:
+        food.rice(x, y, z + 0.19, 0.145, 0.145, 0.035, count=500)
+    else:
+        ball((x, y, z + 0.2), (0.165, 0.165, 0.055), steel(0.22), 3)
+        box((x, y, z + 0.265), (0.1, 0.03, 0.025), plastic("#1b1c1e"), 0.01)
+    box((x, y - 0.17, z + 0.06), (0.09, 0.02, 0.05), plastic("#b03020"), 0.006)
+
+
+def fridge(x, y, glow="#dff3ff", rows=("#d23a2a", "#2f8a4a", "#e8a02a", "#4a7fc0")):
+    """A glass-door drinks chiller, cut down to stay below the sign."""
+    slab(x - 0.3, x + 0.3, y - 0.26, y + 0.28, 0.0, 1.32, mat("#e9ebec", rough=0.35), 0.02)
+    slab(x - 0.26, x + 0.26, y - 0.27, y - 0.25, 0.14, 1.22, mat(glow, emit=0.9), 0)
+    for r in range(4):
+        z = 0.17 + r * 0.26
+        slab(x - 0.26, x + 0.26, y - 0.29, y - 0.26, z - 0.02, z - 0.008, chrome(), 0)
+        for k in range(7):
+            cylinder((x - 0.225 + k * 0.075, y - 0.285, z - 0.008), 0.028, 0.15, mat(rows[(r + k // 3) % 4], rough=0.2, metal=0.3, coat=0.5), sides=14)
+    slab(x - 0.27, x + 0.27, y - 0.33, y - 0.322, 0.12, 1.24, glass(), 0)
+
+
+def glass_case(x0, x1, y, z, h=0.52, d=0.4, tone="#ffe2b0"):
+    """A steel-framed glass cabinet on the counter, lit from inside."""
+    frame = steel(0.2)
+    slab(x0, x1, y - d / 2, y + d / 2, z, z + 0.03, frame, 0.004)
+    # The top is glass in a steel rim, so the food shows from above.
+    slab(x0, x1, y + d / 2 - 0.03, y + d / 2, z + h - 0.025, z + h, frame, 0.004)
+    slab(x0, x1, y - d / 2, y - d / 2 + 0.022, z + h - 0.025, z + h, frame, 0.004)
+    for x in (x0 + 0.012, x1 - 0.012):
+        for dy in (-d / 2 + 0.012, d / 2 - 0.012):
+            slab(x - 0.011, x + 0.011, y + dy - 0.011, y + dy + 0.011, z, z + h, frame, 0.002)
+    slab(x0 + 0.02, x1 - 0.02, y + d / 2 - 0.06, y + d / 2 - 0.035, z + h - 0.045, z + h - 0.026, mat(tone, emit=4), 0.004)
+
+
+def roast_bird(x, y, z, tone, dark, size=1.0, is_duck=False):
+    """A whole roast bird hung by the neck from a hook."""
+    skin = mat(tone, rough=0.22, coat=0.7, vary=0.5, vary_scale=9, second=dark)
+
+    def build():
+        body = ball((0, 0, -0.18), (0.066, 0.062, 0.1), skin, 3, 0.05, 2)
+        body.name = "bird"
+        ball((0, -0.01, -0.23), (0.062, 0.06, 0.062), skin, 3, 0.05, 4)
+        tube([(0, 0, -0.1), (0.004, -0.008, -0.045), (0, 0, 0)], 0.018 if not is_duck else 0.02, skin)
+        for s in (-1, 1):
+            tube([(s * 0.06, -0.01, -0.15), (s * 0.085, -0.03, -0.2), (s * 0.06, -0.05, -0.235)], 0.013, skin, taper=[1.1, 1, 0.5])
+            tube([(s * 0.03, -0.02, -0.27), (s * 0.045, -0.03, -0.32), (s * 0.03, -0.02, -0.36)], 0.017, skin, taper=[1.3, 0.8, 0.4])
+        tube([(0, 0, 0), (0, 0, 0.03), (0.012, 0, 0.045)], 0.004, chrome())
+
+    group(build, (x, y, z), 0.2 * math.sin(x * 40), size)
+
+
+def char_siew_strip(x, y, z):
+    """A glazed strip of barbecued pork on a hook."""
+    tube([(x, y, z), (x + 0.004, y - 0.005, z - 0.12), (x, y, z - 0.24)], 0.024, mat("#8e1c10", rough=0.16, coat=0.9, vary=0.5, vary_scale=14, second="#3a0c06"), taper=[0.7, 1.1, 0.8])
+
+
+def chopping_block(x, y, z):
+    """A round butcher's block with a cleaver and a chopped bird."""
+    cylinder((x, y, z), 0.15, 0.07, wood("#c99a62", "#8e6434", axis="z"), bevel=0.01)
+    group(lambda: (box((0, 0, 0.004), (0.17, 0.085, 0.006), steel(0.15), 0.002), tube([(0.085, 0, 0.006), (0.18, 0, 0.012)], 0.013, wood("#5a3a20"), is_smooth=False)), (x + 0.03, y - 0.04, z + 0.07), 0.5)
+
+
+def sambal_row(x, y, z, tones=("#a8200f", "#5f8a2a", "#3a1a0a", "#c98a2c"), step=0.12):
+    """Small steel tubs of sauces with spoons."""
+    for i, tone in enumerate(tones):
+        pot(x + i * step, y, z, 0.05, 0.065, tone)
+
+
+def display_trays(x0, x1, y, z, dishes: list[tuple[str, str]], rows=2):
+    """Heaped trays of cooked food behind glass."""
+    cols = max(1, len(dishes) // rows)
+    w, d = (x1 - x0) / cols, 0.2
+    for i, (kind, tone) in enumerate(dishes[: cols * rows]):
+        x, ty = x0 + w * (i % cols + 0.5), y - 0.1 + (i // cols) * d
+        tz = z + (i // cols) * 0.05
+
+        def fill(cx, cy, cz, kind=kind, tone=tone, i=i):
+            rx, ry = w * 0.4, d * 0.36
+            if kind == "greens":
+                for k in range(2):
+                    food.greens(cx - 0.04 + k * 0.08, cy, cz + 0.01, 7, 0.07, i + k, tone)
+            elif kind == "cubes":
+                food.cubes(food.heap(cx, cy, cz, rx, ry, 0.045, 60, i), tone, 0.022)
+            elif kind == "noodles":
+                food.noodles(cx, cy, cz, rx, ry, 0.05, tone, 50, 0.0042, i)
+            elif kind == "fish":
+                for k in range(3):
+                    food.fillet(cx, cy - 0.045 + k * 0.045, cz + 0.008, w * 0.34, 0.03, 0.015, tone, "#7a3f14", 0.1, k, 0.2)
+            elif kind == "curry":
+                slab(cx - rx, cx + rx, cy - ry, cy + ry, cz, cz + 0.022, food.mat(tone, rough=0.14, coat=0.9, vary=0.3, vary_scale=30), 0.004)
+                food.lumps(food.flat(cx, cy, cz + 0.024, rx * 0.8, ry * 0.8, 7, i), food.mat("#b9743a", rough=0.35, coat=0.4), 0.022, i)
+            else:
+                food.lumps(food.heap(cx, cy, cz, rx, ry, 0.04, 26, i), food.mat(tone, rough=0.35, coat=0.4, vary=0.5, vary_scale=20), 0.024, i, 0.16)
+
+        gn_tray(x, ty, tz, w - 0.015, d - 0.012, fill)
+
+
+def steamer_stack(x, y, z, levels, r=0.17):
+    """Bamboo steamers stacked over a pot, the top one open."""
+    cane = mat("#cfa262", rough=0.6, vary=0.25, vary_scale=16, second="#a87a3f")
+    band = mat("#9c6f35", rough=0.6)
+    for i in range(levels):
+        z0 = z + i * 0.085
+        cylinder((x, y, z0), r, 0.08, cane, bevel=0.006)
+        for dz in (0.012, 0.066):
+            tube([(x + (r + 0.002) * math.cos(a), y + (r + 0.002) * math.sin(a), z0 + dz) for a in [k * math.tau / 36 for k in range(36)]], 0.005, band, is_closed=True)
+    top = z + levels * 0.085
+    return top
+
+
+def bao_tray(x, y, z, r=0.15, tone="#fbf8f0"):
+    """Buns showing in an open steamer."""
+    cylinder((x, y, z - 0.012), r, 0.012, mat("#efe3c8", rough=0.9), bevel=0.001)
+    for k in range(6):
+        a = k * math.tau / 5
+        d = 0 if k == 5 else r * 0.6
+        ball((x + d * math.cos(a), y + d * math.sin(a), z + 0.02), (0.042, 0.042, 0.032), mat(tone, rough=0.6, sss=0.2), 3, 0.02, k)
+
+
+def claypot_burners(x, y, count=3):
+    """Clay pots on a row of small gas rings."""
+    for i in range(count):
+        px = x + i * 0.27
+        cylinder((px, y, 0.88), 0.1, 0.03, mat("#1a1b1d", rough=0.6, metal=0.4))
+        group(lambda i=i: (food.claypot(), food.lumps(food.heap(0, 0, 0.05, 0.05, 0.05, 0.012, 9, i), food.mat("#7a3a1c", rough=0.3, coat=0.6, vary=0.4, vary_scale=50), 0.016, i)), (px, y, 0.91), 0.5 * i, 1.15)
+
+
+def charcoal_grill(x, y, w=1.2, sticks=22):
+    """A trough of glowing charcoal with satay across it and a palm-leaf fan."""
+    slab(x - w / 2, x + w / 2, y - 0.17, y + 0.17, 0.62, 0.86, steel(0.3), 0.01)
+    for s in (-1, 1):
+        slab(x + s * w / 2 - 0.02, x + s * w / 2 + 0.02, y - 0.13, y + 0.13, 0.0, 0.62, steel(0.3), 0.004)
+    slab(x - w / 2 + 0.03, x + w / 2 - 0.03, y - 0.14, y + 0.14, 0.85, 0.866, mat("#2a1a14", rough=0.9), 0)
+    rng = random.Random(3)
+    for i in range(90):
+        hot = rng.random()
+        food.ball((x + rng.uniform(-w / 2 + 0.06, w / 2 - 0.06), y + rng.uniform(-0.12, 0.12), 0.868), (0.024, 0.018, 0.014), mat("#ff5a18", emit=2.4) if hot < 0.4 else mat("#2b2624" if hot < 0.8 else "#8a8480", rough=0.95), 1, 0.2, i)
+    for i in range(sticks):
+        sx = x - w / 2 + 0.08 + i * (w - 0.16) / (sticks - 1)
+        tube([(sx, y - 0.27, 0.905), (sx, y + 0.16, 0.905)], 0.0032, mat("#d9b57a", rough=0.6), is_smooth=False)
+        for j in range(4):
+            food.ball((sx, y - 0.1 + j * 0.062, 0.907), (0.017, 0.031, 0.015), food.mat("#a85f22", rough=0.25, coat=0.6, vary=0.6, vary_scale=40, second="#4a2008"), 2, 0.12, i * 5 + j)
+
+
+def griddle(x, y, w=0.95):
+    """A flat iron griddle with breads on it."""
+    slab(x - w / 2, x + w / 2, y - 0.28, y + 0.28, 0.08, 0.86, steel(0.3), 0.012)
+    slab(x - w / 2 + 0.02, x + w / 2 - 0.02, y - 0.25, y + 0.22, 0.86, 0.885, mat("#26262a", rough=0.32, metal=0.6, vary=0.3, vary_scale=10), 0.004)
+
+
+def coffee_station(x, y):
+    """The kopi uncle's corner: hot-water urn, long-spouted pots, sock filters and cups."""
+    urn = steel(0.18)
+    cylinder((x, y, 0.88), 0.16, 0.34, urn, bevel=0.012)
+    ball((x, y, 1.22), (0.155, 0.155, 0.05), urn, 3)
+    tube([(x, y - 0.15, 0.95), (x, y - 0.21, 0.95), (x, y - 0.21, 0.91)], 0.013, chrome())
+    for i in range(3):
+        px = x + 0.3 + i * 0.2
+        obj = lathe([(0, 0), (0.06, 0), (0.066, 0.02), (0.05, 0.16), (0.055, 0.17), (0.046, 0.17), (0, 0.15)], steel(0.16), sides=28)
+        obj.location = (px, y - 0.02, 0.88)
+        tube([(px + 0.05, y - 0.04, 0.92), (px + 0.09, y - 0.1, 1.0), (px + 0.1, y - 0.12, 1.05)], 0.009, steel(0.16))
+        tube([(px - 0.05, y, 0.93), (px - 0.1, y + 0.02, 0.96), (px - 0.06, y + 0.01, 1.03)], 0.007, steel(0.16))
+        if i < 2:
+            sock = lathe([(0.012, -0.1), (0.035, -0.05), (0.047, 0), (0.044, 0), (0, -0.09)], mat("#6b4428", rough=0.9, vary=0.3), sides=24)
+            sock.location = (px, y - 0.02, 1.06)
+            tube([(px + 0.047 * math.cos(a), y - 0.02 + 0.047 * math.sin(a), 1.06) for a in [k * math.tau / 24 for k in range(24)]], 0.003, chrome(), is_closed=True)
+            tube([(px + 0.045, y - 0.02, 1.06), (px + 0.15, y - 0.06, 1.075)], 0.006, wood("#a5703f"), is_smooth=False)
+
+
+def kopi_cups(x0, x1, y, z):
+    """Rows of kopitiam cups upside down on a tray."""
+    slab(x0, x1, y - 0.1, y + 0.1, z, z + 0.012, steel(), 0.003)
+    n = int((x1 - x0) / 0.095)
+    for i in range(n):
+        for k in range(2):
+            cylinder((x0 + 0.05 + i * 0.095, y - 0.048 + k * 0.095, z + 0.012), 0.043, 0.06, food.ceramic("#f1efe6"), top=0.028, sides=24)
+
+
+def ice_shaver(x, y, z):
+    """A hand-cranked ice shaver painted green, with a block of ice."""
+    green = mat("#1f6b45", rough=0.35, coat=0.5, metal=0.2)
+    slab(x - 0.12, x + 0.12, y - 0.12, y + 0.12, z, z + 0.03, green, 0.008)
+    for s in (-1, 1):
+        slab(x + s * 0.1 - 0.012, x + s * 0.1 + 0.012, y - 0.02, y + 0.05, z, z + 0.34, green, 0.006)
+    box((x, y, z + 0.2), (0.13, 0.13, 0.13), mat("#dff1f6", rough=0.08, alpha=0.75, coat=0.9), 0.02)
+    slab(x - 0.12, x + 0.12, y - 0.04, y + 0.06, z + 0.3, z + 0.34, green, 0.008)
+    wheel = lathe([(0.08, -0.008), (0.095, -0.008), (0.095, 0.008), (0.08, 0.008), (0.08, -0.008)], mat("#c0341f", rough=0.35), sides=32)
+    wheel.location, wheel.rotation_euler = (x + 0.15, y + 0.01, z + 0.3), (0, math.pi / 2, 0)
+
+
+def topping_jars(x0, x1, y, z, tones):
+    """Glass jars of dessert toppings."""
+    step = (x1 - x0) / len(tones)
+    for i, tone in enumerate(tones):
+        x = x0 + step * (i + 0.5)
+        for row in range(2):
+            t = tones[(i + row * 3) % len(tones)]
+            jy = y - 0.06 + row * 0.14
+            cylinder((x, jy, z), 0.053, 0.1 + row * 0.03, mat(t, rough=0.25, coat=0.5, vary=0.35, vary_scale=70), bevel=0.008, sides=24)
+            cylinder((x, jy, z), 0.058, 0.13 + row * 0.03, glass(), bevel=0.006, sides=24)
+            cylinder((x, jy, z + 0.13 + row * 0.03), 0.06, 0.018, plastic("#c0341f" if (i + row) % 2 else "#2f6db0"), sides=24)
+
+
+def ice_bed(x0, x1, y, z):
+    """A tray of crushed ice with whole fish, prawns and crabs on it."""
+    slab(x0, x1, y - 0.2, y + 0.2, z, z + 0.05, steel(0.22), 0.006)
+    ice = mat("#e6f3f7", rough=0.12, coat=0.6, sss=0.2)
+    food.cubes(food.flat((x0 + x1) / 2, y, z + 0.05, (x1 - x0) / 2 - 0.02, 0.18, 420, 3, 0.006), "#e9f5f8", 0.024, 3, 0.12, 0.8)
+    slab(x0 + 0.01, x1 - 0.01, y - 0.19, y + 0.19, z + 0.03, z + 0.05, ice, 0.004)
+    for i, (tone, back) in enumerate((("#c4584a", "#8a2f28"), ("#b9c0c2", "#55606a"), ("#c4584a", "#8a2f28"))):
+        fx = x0 + 0.17 + i * 0.2
+        fish = ball((fx, y + 0.02, z + 0.085), (0.052, 0.14, 0.026), mat(tone, rough=0.2, coat=0.8, vary=0.4, vary_scale=30, second=back), 3, 0.02)
+        fish.rotation_euler.z = 0.15
+        food.blade([(fx - 0.02, y + 0.14, z + 0.085), (fx - 0.028, y + 0.19, z + 0.09), (fx - 0.032, y + 0.215, z + 0.09)], 0.07, mat(back, rough=0.3), 0.1, 4)
+        ball((fx + 0.03, y - 0.075, z + 0.105), 0.008, mat("#141414", rough=0.1, coat=1), 2)
+    for i in range(7):
+        food.prawn(x1 - 0.1 - (i % 3) * 0.075, y - 0.12 + (i // 3) * 0.1, z + 0.07, i * 0.7, 0.042, is_whole=True)
+
+
+def mortar(x, y, z):
+    """A granite batu lesung with sambal in it."""
+    stone = mat("#5d605f", rough=0.85, vary=0.35, vary_scale=70, bump=0.5, bump_scale=120)
+    obj = lathe([(0, 0), (0.085, 0), (0.11, 0.05), (0.13, 0.12), (0.095, 0.12), (0.07, 0.06), (0, 0.045)], stone, sides=36)
+    obj.location = (x, y, z)
+    ball((x, y, z + 0.065), (0.075, 0.075, 0.018), food.mat("#a8200f", rough=0.25, coat=0.7, vary=0.4, vary_scale=60), 3, 0.08)
+    tube([(x + 0.01, y, z + 0.07), (x + 0.06, y - 0.04, z + 0.2)], 0.024, stone, taper=[1.2, 0.85])
+
+
+def fryer(x, y):
+    """A twin-tank deep fryer with baskets of fries."""
+    slab(x - 0.26, x + 0.26, y - 0.27, y + 0.27, 0.06, 0.92, steel(0.27), 0.012)
+    slab(x - 0.26, x + 0.26, y + 0.2, y + 0.27, 0.92, 1.08, steel(0.27), 0.006)
+    for s in (-1, 1):
+        cx = x + s * 0.125
+        slab(cx - 0.1, cx + 0.1, y - 0.2, y + 0.16, 0.92, 0.925, food.mat("#8a5a18", rough=0.14, coat=1.0), 0)
+        group(lambda: food.fries(0, 0, 0, 34, 3), (cx, y - 0.02, 0.93), 1.2 * s, 2.0)
+        tube([(cx, y - 0.2, 1.0), (cx, y - 0.36, 1.05)], 0.011, plastic("#1b1c1e"), is_smooth=False)
+
+
+# --------------------------------------------------------------------------- shell
+
+
+def counter(stall: Stall, w: float, d: float):
+    """The serving counter with its menu photographs, tiled front and till-side clutter."""
+    main, second, accent = stall.colours
+    y0 = -d / 2 + 0.03
+    y1 = y0 + COUNTER_DEEP
+    slab(-w / 2 + 0.06, w / 2 - 0.06, y0 + 0.05, y1, 0.0, 0.1, mat("#26282a", rough=0.7), 0)
+    slab(-w / 2 + 0.04, w / 2 - 0.04, y0 + 0.02, y1, 0.1, COUNTER_Z - 0.04, steel(0.3), 0.006)
+    slab(-w / 2 + 0.02, w / 2 - 0.02, y0 - 0.03, y1 + 0.02, COUNTER_Z - 0.04, COUNTER_Z, steel(0.2), 0.012)
+    # Menu photographs along the customers' side, each lit like the lightboxes they are.
+    count = len(stall.dishes)
+    pitch = (w - 0.24) / count
+    for i, dish in enumerate(stall.dishes):
+        x = -w / 2 + 0.12 + pitch * (i + 0.5)
+        name = dish.split("~")[0]
+        art = menu_photo(stall, dish, i)
+        poster((x, y0 + 0.012, 0.49), pitch - 0.03, 0.62, image_mat(art, emit=0.16, rough=0.3))
+        del name
+    slab(-w / 2 + 0.04, w / 2 - 0.04, y0 - 0.004, y0 + 0.022, 0.81, 0.86, mat(accent, rough=0.35), 0.004)
+    del main, second
+
+
+def menu_photo(stall: Stall, dish: str, index: int) -> str:
+    """A menu card: the dish's own render on the stall's colours with its name and number."""
+    label = MENU_NAMES.get(dish, dish.replace("-", " ").title())
+    main, second, accent = stall.colours
+    light = second if luminance(second) > luminance(main) else main
+    dark = main if light == second else second
+    if luminance(light) < 0.5:
+        light = "#f6efdf"
+    parts = [
+        ("rect", (0, 0, 1, 0.75), light),
+        ("oval", (0.04, 0.04, 0.96, 0.74), mix(light, accent, 0.35)),
+        ("image", (0.07, 0.03, 0.93, 0.74), photo_of(dish)),
+        ("rect", (0, 0.75, 1, 1), dark if luminance(dark) < 0.4 else "#2a211c"),
+        ("text", (0.05, 0.775, 0.95, 0.975), label, "Inter-ExtraBold", "#fffaf0"),
+        ("oval", (0.03, 0.03, 0.2, 0.2), "#d6281b"),
+        ("text", (0.075, 0.06, 0.155, 0.17), str(index + 1), "Inter-ExtraBold", "#ffffff"),
+    ]
+    return signage.panel(f"menu-{stall.id}-{index}", 300, 260, light, parts)
+
+
+def photo_of(dish: str) -> str:
+    """The baked picture of a dish, or of its first variant."""
+    for name in food.DISHES:
+        if name == dish or name.startswith(f"{dish}~"):
+            return os.path.join(CACHE, "out", "dish", f"{name}.0.png")
+    return ""
+
+
+def luminance(colour: str) -> float:
+    """Perceived brightness of a hex colour, 0 to 1."""
+    r, g, b = (int(colour[i : i + 2], 16) / 255 for i in (1, 3, 5))
+    return 0.3 * r + 0.59 * g + 0.11 * b
+
+
+def mix(a: str, b: str, share: float) -> str:
+    """Blend two hex colours."""
+    return "#" + "".join(f"{round(int(a[i : i + 2], 16) * (1 - share) + int(b[i : i + 2], 16) * share):02x}" for i in (1, 3, 5))
+
+
+def sign_art(stall: Stall, w: float, is_flat: bool = False) -> str:
+    """The lightbox sign: name, what it sells, unit number and food photographs."""
+    main, second, accent = stall.colours
+    back, ink = (main, second)
+    if abs(luminance(back) - luminance(ink)) < 0.3:
+        ink = "#fffaf0" if luminance(back) < 0.55 else "#2a211c"
+    high, wide = 300, round(300 * w / 0.62)
+    a = wide / high
+    side = 0.92 / a
+    inset = side + 0.35 / a
+    parts = [
+        ("oval", (-0.1, -1.6, 1.1, 0.62), mix(back, "#ffffff" if luminance(back) < 0.6 else accent, 0.14)),
+        ("oval", (0.02 / a * 2, 0.06, 0.02 / a * 2 + side, 0.94), mix(back, "#ffffff", 0.55)),
+        ("image", (0.02 / a * 2, 0.05, 0.02 / a * 2 + side, 0.95), photo_of(stall.dishes[0])),
+        ("oval", (1 - 0.02 / a * 2 - side, 0.06, 1 - 0.02 / a * 2, 0.94), mix(back, "#ffffff", 0.55)),
+        ("image", (1 - 0.02 / a * 2 - side, 0.05, 1 - 0.02 / a * 2, 0.95), photo_of(stall.dishes[1])),
+        ("text", (inset - 0.2 / a, 0.1, 1 - inset + 0.2 / a, 0.64), stall.name.upper(), "Inter-Black", ink),
+        ("rect", (inset - 0.16 / a, 0.7, 1 - inset + 0.16 / a, 0.93), accent if luminance(accent) < 0.62 or luminance(back) < 0.5 else "#2a211c", 0.03),
+        ("text", (inset - 0.1 / a, 0.735, 1 - inset + 0.1 / a, 0.895), f"{stall.line}   {stall.unit}", "Inter-Bold", "#2a211c" if luminance(accent) > 0.55 and luminance(back) < 0.5 else "#fffaf0"),
+    ]
+    return signage.panel(f"sign-{stall.id}-{wide}{'-flat' if is_flat else ''}", wide, high, back, parts, border=mix(back, "#000000", 0.25), edge=10)
+
+
+def lightbox(stall: Stall, w: float, at: tuple[float, float, float], lean: float, high: float = 0.62):
+    """A sign box, leaning back by ``lean`` radians from upright."""
+
+    def build():
+        slab(-w / 2 - 0.02, w / 2 + 0.02, 0.004, 0.12, -0.02, high + 0.02, mat("#2c2f31", rough=0.5, metal=0.4), 0.012)
+        face = poster((0, 0, high / 2), w, high, image_mat(sign_art(stall, w), emit=0.42, rough=0.25))
+        face["glow"] = 1
+        # The strip lamp under Maxwell's signs that lights the counter.
+        lamp = slab(-w / 2 + 0.1, w / 2 - 0.1, -0.035, -0.012, -0.055, -0.03, mat("#fff4dc", emit=3.5), 0.004)
+        lamp["glow"] = 1
+
+    group(build, at, tilt=(-lean, 0))
+
+
+def tile_wall(x0, x1, y0, y1, z1, tone="#eef0ec"):
+    """A thin partition in white square tile with a steel cap."""
+    slab(x0, x1, y0, y1, 0, z1, tiles(tone, "#c9cdc9", size=0.15, gap=0.05, rough=0.25), 0.004)
+    slab(x0 - 0.006, x1 + 0.006, y0 - 0.006, y1 + 0.006, z1, z1 + 0.022, steel(0.3), 0.004)
+
+
+def kitchen(stall: Stall):
+    """Everything inside, facing south."""
+    w, d = stall.width, stall.depth
+    counter(stall, w, d)
+    sx = stall.service_x
+    y = -d / 2 + 0.03 + COUNTER_DEEP / 2
+    # The longer free stretch of counter carries the display case, the shorter one the till.
+    room = w / 2 - 0.12
+    left, right = (-room, sx - 0.98), (sx + 0.98, room)
+    if w == 3:
+        left, right = (-room, -0.92), (0.92, room)
+        till, case = left, right
+    else:
+        till, case = (left, right) if right[1] - right[0] > left[1] - left[0] else (right, left)
+    stall.case(case[0], case[1], y)
+    tx = (till[0] + till[1]) / 2
+    chopsticks(tx - 0.06, y + 0.1, COUNTER_Z, 16, 2)
+    tub(tx + 0.09, y + 0.12, COUNTER_Z, 0.055, 0.1, steel(), mat("#e8e2d2", rough=0.6))
+    box((tx + 0.02, y - 0.12, COUNTER_Z + 0.012), (0.2, 0.15, 0.024), plastic("#2f6db0"), 0.008)
+    for k in range(5):
+        cylinder((tx - 0.03 + k * 0.025, y - 0.13 + (k % 2) * 0.03, COUNTER_Z + 0.024), 0.012, 0.004, mat("#c9b27a" if k % 2 else "#c4c8ca", rough=0.3, metal=0.9), sides=14)
+    if w == 5:
+        other = left if till is right else right
+        del other
+    stall.bench(d / 2 - 0.42)
+    # Things on the floor behind the counter, clear of where the stallholder works.
+    if d == 3:
+        far = -1 if sx >= 0 else 1
+        fx = far * (w / 2 - 0.36)
+        rack(fx, 0.02, far)
+        gas_cylinders(-far * (w / 2 - 0.24), 0.12)
+        slab(sx - 0.55, sx + 0.55, -0.72, -0.12, 0.022, 0.036, mat("#1f2123", rough=0.95, bump=0.6, bump_scale=60), 0.004)
+        if w == 5:
+            mx = far * 0.95
+            chest_freezer(mx, 0.06)
+
+
+def rack(x, y, far):
+    """A wire rack of dry goods against a side wall."""
+    for px in (-0.2, 0.2):
+        for py in (-0.3, 0.3):
+            cylinder((x + px, y + py, 0), 0.012, 1.0, chrome(), sides=12)
+    rng = random.Random(int(x * 10) + 7)
+    for level, z in enumerate((0.12, 0.44, 0.76)):
+        slab(x - 0.21, x + 0.21, y - 0.31, y + 0.31, z, z + 0.014, steel(0.35), 0.003)
+        for k in range(4):
+            tone = rng.choice(("#c0341f", "#e8b23a", "#2f6db0", "#efe6d2", "#3a8a4a", "#b5803f"))
+            bx, by = x - 0.095 + (k % 2) * 0.19, y - 0.15 + (k // 2) * 0.29
+            if (level + k) % 3 == 0:
+                cylinder((bx, by, z + 0.014), 0.075, 0.17, mat(tone, rough=0.3, coat=0.4), bevel=0.008, sides=24)
+                cylinder((bx, by, z + 0.184), 0.077, 0.016, plastic("#efe9da"), sides=24)
+            elif (level + k) % 3 == 1:
+                slab(bx - 0.085, bx + 0.085, by - 0.12, by + 0.12, z + 0.014, z + 0.19, mat("#b98d5a", rough=0.85), 0.006)
+                slab(bx - 0.02, bx + 0.02, by - 0.121, by + 0.121, z + 0.014, z + 0.192, mat("#d9c49a", rough=0.5), 0)
+            else:
+                ball((bx, by, z + 0.09), (0.085, 0.115, 0.085), mat("#efe8d6", rough=0.85, bump=0.4, bump_scale=60), 3, 0.05, k)
+    del far
+
+
+def gas_cylinders(x, y):
+    """Two squat cooking-gas cylinders."""
+    for k in range(2):
+        cy = y + k * 0.32 - 0.1
+        grey = mat("#5f8f6a" if k else "#8b9094", rough=0.45, coat=0.2)
+        cylinder((x, cy, 0.02), 0.13, 0.42, grey, bevel=0.05)
+        ring = lathe([(0.075, 0.42), (0.085, 0.42), (0.085, 0.52), (0.075, 0.52), (0.075, 0.42)], grey, sides=28)
+        ring.location = (x, cy, 0.02)
+        cylinder((x, cy, 0.44), 0.024, 0.06, mat("#b9933a", rough=0.3, metal=0.9), sides=16)
+
+
+def chest_freezer(x, y):
+    """A chest freezer with a stack of trays on its lid."""
+    slab(x - 0.42, x + 0.42, y - 0.27, y + 0.27, 0.03, 0.8, mat("#eceeee", rough=0.3, coat=0.3), 0.02)
+    slab(x - 0.43, x + 0.43, y - 0.285, y + 0.28, 0.8, 0.85, mat("#dfe3e4", rough=0.25, coat=0.4), 0.018)
+    box((x, y - 0.29, 0.78), (0.14, 0.02, 0.03), chrome(), 0.006)
+    tray_stack(x - 0.15, y, 0.85, 7)
+    slab(x + 0.12, x + 0.36, y - 0.15, y + 0.16, 0.85, 1.0, plastic("#2f6db0"), 0.012)
+    for k in range(6):
+        ball((x + 0.17 + (k % 3) * 0.07, y - 0.08 + (k // 3) * 0.14, 1.0), 0.038, mat(("#d8301c", "#5f9d3a", "#e8b23a")[k % 3], rough=0.3, coat=0.4), 2)
+
+
+def shell(stall: Stall, side: str, is_open: bool):
+    """Floor, walls and sign for one rotation."""
+    w, d = (stall.width, stall.depth) if side in ("south", "north") else (stall.depth, stall.width)
+    main, second, accent = stall.colours
+    hw, hd = w / 2 - 0.02, d / 2 - 0.02
+    slab(-hw, hw, -hd, hd, 0, 0.022, tiles("#a9a196", "#8d867c", size=0.2, gap=0.03, rough=0.3, second="#9c9388"), 0.004)
+    skirt = main if luminance(main) < luminance(second) else second
+    inner = "#eef0ec"
+    if side == "north":
+        # Seen from behind: a low rear wall carries the sign.
+        slab(-hw, hw, -hd, -hd + 0.07, 0, 0.8, mat(skirt, rough=0.5, vary=0.05), 0.006)
+        slab(-hw - 0.01, hw + 0.01, -hd - 0.01, -hd + 0.08, 0.8, 0.825, steel(0.3), 0.004)
+        lightbox(stall, w - 0.5, (0, -hd - 0.03, 0.12), 0.0)
+        for s in (-1, 1):
+            tile_wall(s * hw - 0.035 if s > 0 else -hw, hw if s > 0 else -hw + 0.035, -hd + 0.07, hd - 0.62, 0.8, inner)
+        return
+    tile_wall(-hw, hw, hd - 0.05, hd, WALL_Z, inner)
+    lightbox(stall, w - 0.12, (0, hd - 0.36, WALL_Z + 0.03), 0.72)
+    if side == "south":
+        for s in (-1, 1):
+            tile_wall(hw - 0.04 if s > 0 else -hw, hw if s > 0 else -hw + 0.04, -hd + 0.62, hd - 0.05, 0.98, inner)
+        return
+    back = 1 if side == "west" else -1
+    tile_wall(hw - 0.05 if back > 0 else -hw, hw if back > 0 else -hw + 0.05, -hd, hd - 0.05, 0.98, inner)
+    slab(-hw, hw, -hd, -hd + 0.05, 0, 0.6, mat(skirt, rough=0.5, vary=0.05), 0.006)
+    slab(-hw - 0.006, hw + 0.006, -hd - 0.008, -hd + 0.058, 0.6, 0.622, steel(0.3), 0.004)
+    del is_open, accent
+
+
+def shutter(stall: Stall):
+    """The roller shutter of a stall that is not trading, drawn over the counter."""
+    w, d = stall.width, stall.depth
+    y = -d / 2 + 0.02
+    metal = mat("#a9afb1", rough=0.45, metal=0.5, vary=0.08)
+    slab(-w / 2 + 0.04, w / 2 - 0.04, y + 0.01, y + 0.05, 0.02, 1.02, metal, 0)
+    for i in range(12):
+        cylinder_bar = tube([(-w / 2 + 0.05, y + 0.012, 0.06 + i * 0.082), (w / 2 - 0.05, y + 0.012, 0.06 + i * 0.082)], 0.03, metal, is_smooth=False)
+        cylinder_bar.scale = (1, 0.5, 1)
+    slab(-w / 2 + 0.03, w / 2 - 0.03, y - 0.015, y + 0.07, 0.0, 0.05, mat("#3a3d3f", rough=0.5, metal=0.5), 0.006)
+    # Everything behind is under a dust sheet of corrugated awning cloth.
+    cloth = mat(mix(stall.colours[0], "#8a8a86", 0.55), rough=0.85, vary=0.08, bump=0.15)
+    slab(-w / 2 + 0.05, w / 2 - 0.05, y + 0.05, d / 2 - 0.4, 0.98, 1.02, cloth, 0.01)
+    for i in range(int(w * 3.2)):
+        x = -w / 2 + 0.16 + i * 0.31
+        tube([(x, y + 0.06, 1.022), (x, d / 2 - 0.42, 1.022)], 0.012, cloth, is_smooth=False)
+    art = signage.panel("closed", 300, 150, "#fff8e8", [("text", (0.08, 0.12, 0.92, 0.88), "CLOSED", "Inter-Black", "#b3261a")], border="#b3261a", edge=10)
+    poster((stall.service_x, y - 0.022, 0.62), 0.46, 0.23, image_mat(art))
+
+
+def vendor_at(stall: Stall, side: str) -> tuple[float, float]:
+    """The stallholder's feet for a rotation, from the centre of the turned footprint."""
+    x, y = stall.service_x, -stall.depth / 2 + 0.03 + COUNTER_DEEP + VENDOR_BACK
+    return turned(x, y, side)
+
+
+def slots_at(stall: Stall, side: str) -> list[tuple[float, float]]:
+    """Where served dishes stand on the counter."""
+    y = -stall.depth / 2 + 0.03 + COUNTER_DEEP * 0.36
+    step = SLOT_STEP if stall.width > 3 else 0.33
+    return [turned(stall.service_x + (i - (SLOTS - 1) / 2) * step, y, side) for i in range(SLOTS)]
+
+
+def turned(x: float, y: float, side: str) -> tuple[float, float]:
+    """Turn a point clockwise, as rotating a stall in the game does."""
+    return {"south": (x, y), "west": (y, -x), "north": (-x, -y), "east": (-y, x)}[side]
+
+
+def build_stall(stall: Stall, side: str, is_open: bool = True):
+    """Build one stall for one rotation, centred on its turned footprint."""
+    shell(stall, side, is_open)
+    turn = -SIDES.index(side) * math.pi / 2
+
+    def inside():
+        if is_open:
+            kitchen(stall)
+        else:
+            counter(stall, stall.width, stall.depth)
+            shutter(stall)
+
+    group(inside, turn=turn)
+
+
+# --------------------------------------------------------------------------- the eighteen
+
+
+def bird_case(birds):
+    """A glass case of hanging roast birds over a chopping block."""
+
+    def build(x0, x1, y):
+        glass_case(x0, x1, y + 0.02, COUNTER_Z, 0.6, 0.42)
+        gn_tray((x0 + x1) / 2, y + 0.02, COUNTER_Z + 0.03, x1 - x0 - 0.06, 0.34)
+        n = max(3, int((x1 - x0) / 0.235))
+        tube([(x0 + 0.02, y, COUNTER_Z + 0.55), (x1 - 0.02, y, COUNTER_Z + 0.55)], 0.008, chrome(), is_smooth=False)
+        for i in range(n):
+            x = x0 + (x1 - x0) * (i + 0.5) / n
+            kind = birds[i % len(birds)]
+            if kind == "pork":
+                for dx in (-0.045, 0.02):
+                    char_siew_strip(x + dx, y, COUNTER_Z + 0.52)
+            elif kind == "white":
+                roast_bird(x, y, COUNTER_Z + 0.5, "#efd9a6", "#d9b56a", 1.3)
+            elif kind == "duck":
+                roast_bird(x, y, COUNTER_Z + 0.5, "#8a3a12", "#4a1a08", 1.34, True)
+            else:
+                roast_bird(x, y, COUNTER_Z + 0.5, "#c06a1e", "#7a300a", 1.3)
+
+    return build
+
+
+def tray_case(dishes, rows=2):
+    """A glass case of cooked dishes in trays."""
+
+    def build(x0, x1, y):
+        glass_case(x0, x1, y + 0.02, COUNTER_Z, 0.36, 0.46)
+        display_trays(x0 + 0.03, x1 - 0.03, y + 0.02, COUNTER_Z + 0.03, dishes, rows)
+
+    return build
+
+
+def wares(*makers):
+    """Compose bench builders: each maker gets the bench's centre line."""
+
+    def build(y):
+        for maker in makers:
+            maker(y)
+
+    return build
+
+
+def on_bench(width):
+    """The plain work bench."""
+    return lambda y: bench_top(width, y)
+
+
+MENU_NAMES = {
+    "soya-tofu-rice": "Vegetarian Rice",
+    "poached-chicken-rice": "Chicken Rice",
+    "roast-chicken-rice": "Roast Chicken",
+    "nasi-padang": "Nasi Padang",
+    "nyonya-laksa": "Laksa",
+    "ayam-buah-keluak": "Ayam Pongteh",
+    "teochew-fish-dumpling-soup": "Tang Hoon Soup",
+    "sliced-fish-soup": "Fish Bee Hoon",
+    "har-gow": "Dumpling Soup",
+    "chicken-satay-set": "Chicken Satay",
+    "beef-satay-set": "Beef Satay",
+    "mutton-satay-set": "Mutton Satay",
+    "bbq-chicken-wings": "BBQ Wings",
+    "sambal-grilled-squid": "Sotong",
+    "masala-thosai": "Thosai",
+    "vadai-set": "Vadai",
+    "nasi-briyani": "Briyani",
+    "roti-prata": "Prata",
+    "mee-goreng-mamak": "Mee Goreng",
+    "chicken-murtabak": "Murtabak",
+    "hokkien-prawn-mee": "Hokkien Mee",
+    "fried-carrot-cake": "Carrot Cake",
+    "tau-huay": "Tau Huay",
+    "soya-bean-milk": "Soya Milk",
+    "barley-drink": "Barley",
+    "century-egg-porridge": "Century Egg",
+    "minced-pork-porridge": "Pork Porridge",
+    "watercress-pork-rib-soup": "Watercress Soup",
+    "claypot-chicken-rice": "Claypot Rice",
+    "aglio-olio": "Aglio Olio",
+    "spaghetti-bolognese": "Bolognese",
+    "black-pepper-steak": "Pepper Steak",
+    "black-sesame-paste": "Sesame Paste",
+}
+
+STALLS: tuple[Stall, ...] = (
+    Stall("sunrise-roost", "Sunrise Roost", "CHICKEN RICE", "#01-01", 4, 3, 1, ("#f4c95d", "#8a2a14", "#3c6e71"), ("poached-chicken-rice", "roast-chicken-rice", "soya-tofu-rice", "chicken-congee", "char-siew-rice"), bird_case(("roast", "white", "roast", "pork")), wares(on_bench(3.7), lambda y: (rice_cooker(-1.5, y, 0.88), rice_cooker(-1.1, y, 0.88, True), pot(-0.62, y, 0.88, 0.17, 0.2, "#e6d39a"), ladle(-0.6, y, 1.05), chopping_block(-0.05, y - 0.02, 0.88), shelf_ware(0.4, y, 0.88), sink(1.45, y)))),
+    Stall("coconut-lime", "Coconut & Lime", "NASI LEMAK · PADANG", "#01-02", 4, 3, 2, ("#3a7d44", "#f2e8cf", "#d98e32"), ("nasi-lemak", "mee-rebus", "soto-ayam", "lontong-sayur", "nasi-padang"), tray_case([("curry", "#a8481a"), ("greens", "#3f8a34"), ("lumps", "#b86a22"), ("fish", "#c97a30"), ("cubes", "#d9a24a"), ("curry", "#c8641a")]), wares(on_bench(3.7), lambda y: (pot(-1.5, y, 0.88, 0.17, 0.2, "#c8641a"), ladle(-1.48, y, 1.05), pot(-1.08, y, 0.88, 0.16, 0.18, "#d9a52e"), pot(-0.68, y, 0.88, 0.15, 0.16, "#a8601c"), sink(-0.15, y), shelf_ware(0.35, y, 0.88, 2, ("#5fb36a", "#f2f1ec")), rice_cooker(1.2, y, 0.88, True), rice_cooker(1.6, y, 0.88)))),
+    Stall("kopi-canopy", "Kopi Canopy", "KOPI · TEH · TOAST", "#01-03", 3, 2, 1, ("#6f4e37", "#f7e1ae", "#a8dadc"), ("kopi", "sugarcane-juice", "kaya-toast", "teh-tarik", "barley-drink"), lambda x0, x1, y: (kopi_cups(x0, x1, y + 0.1, COUNTER_Z), topping_jars(x0, x1, y - 0.1, COUNTER_Z, ("#6b7a2c", "#e8c98a", "#c98a3a"))), wares(on_bench(2.0), lambda y: (coffee_station(-0.72, y), bowl_stack(0.42, y, 0.88, 6), bottle(0.62, y, 0.88, "#e9dcc0", 0.2, 0.045), bottle(0.74, y, 0.88, "#e9dcc0", 0.2, 0.045), fridge(1.15, y)))),
+    Stall("cinder-wok", "Cinder Wok", "CHAR KWAY TEOW", "#01-04", 4, 3, 2, ("#c44536", "#f2cc8f", "#22223b"), ("char-kway-teow", "hokkien-prawn-mee", "fried-carrot-cake", "oyster-omelette", "beef-hor-fun"), tray_case([("noodles", "#e9dcc0"), ("noodles", "#efc544"), ("lumps", "#e8d9c0"), ("greens", "#3f8a34")], 2), lambda y: (range_top(-1.05, y, 1.4, 0.58, 2), wok(-1.4, y - 0.02, 0.93, fill=lambda: food.noodles(0, 0, 0, 0.1, 0.1, 0.02, "#5a2f14", 40, 0.003)), wok(-0.7, y - 0.02, 0.93, fill=lambda: food.noodles(0, 0, 0, 0.1, 0.1, 0.02, "#efc96a", 40, 0.002)), group(lambda: (bench_top(2.1, 0), sambal_row(-0.95, 0.12, 0.88), sambal_row(-0.95, -0.08, 0.88, ("#efe6d0", "#d9a24a", "#4f9a3a", "#c98a2c")), shelf_ware(-0.32, 0, 0.88, 3, ("#e79fb0", "#3f9a4c")), sink(0.72, 0)), (0.78, y, 0)))),
+    Stall("mee-pok-junction", "Mee Pok Junction", "BAK CHOR MEE", "#01-05", 4, 3, 1, ("#d96c2f", "#fff3dc", "#205072"), ("bak-chor-mee", "fishball-mee-pok", "lor-mee", "teochew-fish-dumpling-soup", "chwee-kueh"), tray_case([("noodles", "#efc96a"), ("lumps", "#f3f0e6"), ("noodles", "#f3e2b0"), ("lumps", "#a8694a")], 2), lambda y: (noodle_boiler(-1.5, y), noodle_boiler(-0.82, y), group(lambda: (bench_top(2.2, 0), sambal_row(-0.98, 0.1, 0.88, ("#a8200f", "#3a1a0a", "#c98a2c", "#efe6d0")), sambal_row(-0.98, -0.1, 0.88, ("#4f9a3a", "#d9b98a", "#8a4a18", "#1c1009")), bowl_stack(-0.4, 0.06, 0.88, 9, 0.095, "#e4601c"), bowl_stack(-0.18, 0.06, 0.88, 7, 0.095, "#e4601c"), bowl_stack(0.04, 0.06, 0.88, 9, 0.095, "#e4601c"), pot(0.38, 0, 0.88, 0.17, 0.2, "#d9c08a"), sink(0.88, 0)), (0.78, y, 0)))),
+    Stall("tiffin-lantern", "Tiffin Lantern", "PRATA · BRIYANI", "#01-06", 4, 3, 1, ("#e07a5f", "#fff6e4", "#3d405b"), ("roti-prata", "mee-goreng-mamak", "chicken-murtabak", "nasi-briyani", "roti-john"), tray_case([("curry", "#a8481a"), ("curry", "#c8781f"), ("lumps", "#a8481a"), ("curry", "#7a3214")], 2), lambda y: (griddle(-1.35, y, 0.95), [food.group(lambda i=i: food.flatbread(0, 0, 0, 0.062, seed=i), (-1.63 + (i % 3) * 0.28, y - 0.13 + (i // 3) * 0.25, 0.887), i, 1.7) for i in range(6)], group(lambda: (bench_top(2.6, 0), slab(-1.2, -0.62, -0.2, 0.2, 0.88, 0.892, mat("#e9e6dc", rough=0.2, coat=0.6), 0.004), [ball((-1.1 + (i % 4) * 0.13, -0.09 + (i // 4) * 0.16, 0.92), (0.05, 0.05, 0.034), mat("#f1e3c0", rough=0.4, coat=0.4), 3) for i in range(8)], pot(-0.35, 0, 0.88, 0.17, 0.2, "#a8481a"), pot(0.04, 0, 0.88, 0.17, 0.2, "#c8781f"), pot(0.44, 0, 0.88, 0.18, 0.18, lid=True), sink(0.98, 0)), (0.52, y, 0)))),
+    Stall("sweet-monsoon", "Sweet Monsoon", "CHENDOL · ICE KACANG", "#01-07", 3, 2, 1, ("#b5179e", "#fff1d0", "#cde77f"), ("chendol", "tau-huay", "pulut-hitam", "ice-kacang", "soya-bean-milk"), lambda x0, x1, y: (ice_shaver((x0 + x1) / 2, y + 0.02, COUNTER_Z)), wares(on_bench(2.7), lambda y: (topping_jars(-1.25, 0.05, y + 0.06, 0.88, ("#3f9a3a", "#7a2a22", "#f4cf3e", "#d8263a", "#1c1512", "#e8b9c4", "#e2c193", "#a7cf8a")), pot(0.26, y, 0.88, 0.14, 0.18, "#fbf6e8"), pot(0.6, y, 0.88, 0.14, 0.18, "#2a0f1c"), sink(1.08, y)))),
+    Stall("satay-meridian", "Satay Meridian", "SATAY · BBQ WINGS", "#01-08", 5, 3, 2, ("#c65d2e", "#f8dc9a", "#30251c"), ("chicken-satay-set", "bbq-chicken-wings", "beef-satay-set", "sambal-grilled-squid", "mutton-satay-set"), tray_case([("lumps", "#d18a2c"), ("lumps", "#8a4a22"), ("lumps", "#a8481a"), ("lumps", "#c8562c"), ("cubes", "#eef0dc"), ("lumps", "#6f3216")]), lambda y: (charcoal_grill(-1.55, y, 1.5, 24), charcoal_grill(-0.1, y, 1.1, 16), group(lambda: (bench_top(1.75, 0), pot(-0.65, 0, 0.88, 0.17, 0.2, "#a8642a"), shelf_ware(-0.3, 0.02, 0.88, 5), sink(0.56, 0)), (1.5, y, 0)))),
+    Stall("pick-and-mix", "Pick & Mix", "YONG TAU FOO", "#01-09", 4, 3, 2, ("#2f7a78", "#f6e8b1", "#d2643f"), ("yong-tau-foo", "ban-mian", "thunder-tea-rice", "popiah", "economic-rice"), tray_case([("cubes", "#f6f0e0"), ("lumps", "#c98a3a"), ("lumps", "#f3f0e6"), ("greens", "#3f8a34"), ("cubes", "#cf2a1a"), ("greens", "#8fb86a"), ("cubes", "#c98f3f"), ("lumps", "#e9a08a")], 2), lambda y: (noodle_boiler(-1.5, y), group(lambda: (bench_top(2.9, 0), pot(-1.2, 0, 0.88, 0.17, 0.2, "#d9c89a"), ladle(-1.18, 0, 1.05), pot(-0.8, 0, 0.88, 0.16, 0.18, "#c8641a"), rice_cooker(-0.38, 0, 0.88, True), shelf_ware(0.02, 0.02, 0.88, 6, ("#f3c22e", "#f2f1ec")), sink(0.98, 0)), (0.42, y, 0)))),
+    Stall("jade-ladle", "Jade Ladle", "PORRIDGE · CHEE CHEONG FUN", "#01-10", 4, 3, 1, ("#2f5c9e", "#f2f6fa", "#4f9f7f"), ("century-egg-porridge", "fish-porridge", "minced-pork-porridge", "chee-cheong-fun", "you-tiao"), tray_case([("fish", "#f0e6da"), ("lumps", "#b98c70"), ("lumps", "#d69a3e"), ("lumps", "#2f3a35")], 2), wares(on_bench(3.7), lambda y: (pot(-1.5, y, 0.88, 0.19, 0.22, "#f4efe0"), ladle(-1.48, y, 1.06), pot(-1.05, y, 0.88, 0.19, 0.22, "#f4efe0"), pot(-0.62, y, 0.88, 0.15, 0.16, lid=True), sambal_row(-0.25, y + 0.1, 0.88, ("#4f9a3a", "#b36b25", "#3a1a0a", "#efe6d0")), bowl_stack(0.42, y, 0.88, 9, 0.095, "#eef1f2"), bowl_stack(0.66, y, 0.88, 8, 0.095, "#eef1f2"), bowl_stack(0.9, y, 0.88, 9, 0.095, "#eef1f2"), sink(1.42, y)))),
+    Stall("tamarind-leaf", "Tamarind Leaf", "THOSAI · IDLI", "#01-11", 4, 3, 2, ("#606c38", "#fefae0", "#dda15e"), ("masala-thosai", "idli-sambar", "vadai-set", "lemon-rice", "appam"), tray_case([("lumps", "#b36a22"), ("curry", "#c8781f"), ("lumps", "#faf7ee"), ("curry", "#f1ede0")], 2), lambda y: (griddle(-1.3, y, 1.05), group(lambda: food.fillet(0, 0, 0, 0.2, 0.17, 0.004, "#e6bd76", "#b06f28", 0, 3), (-1.52, y - 0.02, 0.888)), group(lambda: food.fillet(0, 0, 0, 0.2, 0.17, 0.004, "#e6bd76", "#b06f28", 0.5, 5), (-1.06, y - 0.02, 0.888)), group(lambda: (bench_top(2.5, 0), pot(-1.0, 0, 0.88, 0.17, 0.2, "#c8781f", body=mat("#b98a3a", rough=0.3, metal=0.9)), pot(-0.6, 0, 0.88, 0.15, 0.24, lid=True), sambal_row(-0.3, 0.05, 0.88, ("#f1ede0", "#b8371c", "#c06a22")), plate_stack(0.18, 0, 0.88, 14, 0.12, "#c9ccce"), plate_stack(0.44, 0, 0.88, 11, 0.12, "#c9ccce"), sink(0.9, 0)), (0.58, y, 0)))),
+    Stall("bamboo-basket", "Bamboo Basket", "DIM SUM · WANTON MEE", "#01-12", 4, 3, 2, ("#c84630", "#fbe6b4", "#2f6b4f"), ("har-gow", "siew-mai", "char-siew-bao", "lotus-leaf-rice", "wanton-mee"), lambda x0, x1, y: [bao_tray(x0 + 0.2 + i * 0.37, y, steamer_stack(x0 + 0.2 + i * 0.37, y, COUNTER_Z, 2 + i % 2), 0.15, ("#fbf8f0", "#edc24a", "#fbf8f0")[i % 3]) for i in range(int((x1 - x0) / 0.36))], lambda y: (range_top(-1.15, y, 1.3, 0.58, 2), steamer_stack(-1.47, y - 0.02, 0.93, 4, 0.19), bao_tray(-0.83, y - 0.02, steamer_stack(-0.83, y - 0.02, 0.93, 3, 0.19), 0.17), group(lambda: (bench_top(2.3, 0), steamer_stack(-0.92, 0, 0.88, 3, 0.16), slab(-0.65, -0.1, -0.2, 0.2, 0.88, 0.9, wood("#d9b684", "#b98e58"), 0.004), [food.dumpling(-0.58 + (i % 5) * 0.1, -0.1 + (i // 5) * 0.13, 0.905, i, "#f3e6c8", 0.03) for i in range(10)], shelf_ware(0.1, 0, 0.88, 7), sink(0.85, 0)), (0.7, y, 0)))),
+    Stall("longan-moon", "Longan Moon", "TONG SUI", "#01-13", 3, 2, 1, ("#6a48a8", "#f6ebd9", "#d9a441"), ("cheng-tng", "orh-nee", "tau-suan", "green-bean-soup", "black-sesame-paste"), lambda x0, x1, y: (bowl_stack((x0 + x1) / 2 - 0.1, y + 0.05, COUNTER_Z, 8, 0.08, "#f1efe6"), bowl_stack((x0 + x1) / 2 + 0.1, y + 0.05, COUNTER_Z, 6, 0.08, "#f1efe6")), wares(on_bench(2.7), lambda y: ([(pot(-1.12 + i * 0.36, y, 0.88, 0.155, 0.19, tone), ladle(-1.1 + i * 0.36, y, 1.04, turn=0.3 * i)) for i, tone in enumerate(("#c98a3c", "#a58ab0", "#d9ab2e", "#5a5a24", "#17130f"))], sink(0.98, y)))),
+    Stall("lesung-corner", "Lesung Corner", "AYAM PENYET", "#01-14", 4, 3, 2, ("#2f5d3a", "#f9d5da", "#e3b23c"), ("ayam-penyet", "nasi-goreng", "mee-soto", "gado-gado", "ayam-panggang"), lambda x0, x1, y: (tray_case([("lumps", "#c07a28"), ("cubes", "#c98f3f"), ("greens", "#8fc262"), ("lumps", "#a03e12")], 2)(x0 + 0.32, x1, y), mortar(x0 + 0.15, y, COUNTER_Z)), lambda y: (fryer(-1.55, y), range_top(-0.88, y, 0.72, 0.58, 1), wok(-0.88, y - 0.02, 0.93, fill=lambda: food.rice(0, 0, 0, 0.1, 0.1, 0.025, "#c98a48", count=260)), group(lambda: (bench_top(2.3, 0), mortar(-0.95, 0, 0.88), pot(-0.62, 0, 0.88, 0.15, 0.18, "#d39a2a"), rice_cooker(-0.24, 0, 0.88, True), shelf_ware(0.12, 0.02, 0.88, 8), sink(0.88, 0)), (0.7, y, 0)))),
+    Stall("straits-hearth", "Straits Hearth", "LAKSA · PERANAKAN", "#01-15", 5, 3, 2, ("#1f8a7e", "#fff0d6", "#f4a261"), ("nyonya-laksa", "ayam-buah-keluak", "chap-chye", "babi-pongteh", "mee-siam", "kueh-pie-tee"), tray_case([("curry", "#7a3a1c"), ("greens", "#b7cf86"), ("curry", "#a8602c"), ("lumps", "#d99b3a"), ("noodles", "#e88a42"), ("curry", "#c8641a")]), wares(on_bench(4.7), lambda y: (pot(-1.95, y, 0.88, 0.19, 0.22, "#cf641a"), ladle(-1.93, y, 1.06), pot(-1.5, y, 0.88, 0.18, 0.2, "#4a2410", body=mat("#2f6f9a", rough=0.25, coat=0.7)), pot(-1.08, y, 0.88, 0.17, 0.2, "#a87838", body=mat("#e8a02a", rough=0.25, coat=0.7)), claypot_burners(-0.68, y, 2), [cylinder((0.0, y, 0.88 + i * 0.075), 0.1, 0.07, mat(("#2a9d8f", "#fdf3df", "#d86a8a", "#2a9d8f")[i], rough=0.25, coat=0.7), bevel=0.01) for i in range(4)], shelf_ware(0.35, y, 0.88, 9, ("#dfe8e4", "#e79fb0", "#7cc0a0")), sink(1.25, y), rice_cooker(1.85, y, 0.88)))),
+    Stall("herbal-cauldron", "Herbal Cauldron", "BAK KUT TEH · DUCK RICE", "#01-16", 5, 3, 2, ("#5c3d2e", "#f7e3bf", "#b8893a"), ("bak-kut-teh", "duck-rice", "kway-chap", "claypot-chicken-rice", "watercress-pork-rib-soup"), bird_case(("duck", "duck", "pork")), wares(on_bench(4.7), lambda y: (pot(-1.95, y, 0.88, 0.2, 0.24, "#7a4a28"), ladle(-1.93, y, 1.08), pot(-1.48, y, 0.88, 0.2, 0.24, "#c9a878"), claypot_burners(-1.05, y, 4), chopping_block(0.18, y, 0.88), shelf_ware(0.55, y, 0.88, 10), sink(1.4, y), rice_cooker(1.95, y, 0.88)))),
+    Stall("peppercorn-plate", "Peppercorn Plate", "HAWKER WESTERN", "#01-17", 5, 3, 2, ("#8e2a43", "#f8ecd6", "#e3a82b"), ("chicken-chop", "aglio-olio", "fish-and-chips", "spaghetti-bolognese", "black-pepper-steak"), tray_case([("lumps", "#d99c3a"), ("cubes", "#e8b648"), ("greens", "#8fc262"), ("fish", "#b8722c"), ("noodles", "#ecc86a"), ("lumps", "#eef0d8")]), lambda y: (griddle(-1.75, y, 1.15), [group(lambda i=i: (food.fillet(0, 0, 0, 0.09, 0.07, 0.016, "#b8722c" if i % 2 else "#5a2c18", "#3a1c0c", 0.3, i), food.grill_marks(0, 0, 0.028, 0.09, 4, 0.8, 0.024)), (-2.1 + (i % 4) * 0.23, y - 0.12 + (i // 4) * 0.22, 0.888), i) for i in range(8)], fryer(-0.85, y), group(lambda: (bench_top(2.9, 0), [group(food.hot_plate, (-1.15, 0, 0.88 + k * 0.035), 0.05 * k, 1.1) for k in range(4)], sambal_row(-0.75, 0.05, 0.88, ("#3a1c0c", "#b8301a", "#f3e2a8")), pot(-0.25, 0, 0.88, 0.15, 0.18, "#8a2412"), shelf_ware(0.12, 0.02, 0.88, 11, ("#fbfaf6", "#fbfaf6")), sink(1.05, 0)), (0.98, y, 0)))),
+    Stall("harbour-ember", "Harbour Ember", "BBQ SEAFOOD", "#01-18", 5, 3, 3, ("#1d3557", "#f1faee", "#e63946"), ("sambal-stingray", "black-pepper-crab", "sliced-fish-soup", "prawn-noodle-soup", "chilli-crab"), lambda x0, x1, y: ice_bed(x0, x1, y, COUNTER_Z), lambda y: (charcoal_grill(-1.7, y, 1.25, 0 + 9), range_top(-0.6, y, 0.8, 0.58, 1), wok(-0.6, y - 0.02, 0.93, 0.24, fill=lambda: food.lumps(food.heap(0, 0, 0.01, 0.08, 0.08, 0.02, 14, 3), food.mat("#d0420f", rough=0.2, coat=0.8), 0.022, 3)), group(lambda: (bench_top(2.6, 0), pot(-1.05, 0, 0.88, 0.18, 0.21, "#d9c89a"), pot(-0.62, 0, 0.88, 0.17, 0.2, "#a8421a"), sambal_row(-0.3, 0.05, 0.88, ("#a8200f", "#4f9a3a", "#1c1009")), shelf_ware(0.15, 0.02, 0.88, 12), sink(0.98, 0)), (1.13, y, 0)))),
+)

@@ -30,13 +30,13 @@ def poses_for(kind: str) -> dict[str, tuple[humans.PoseMaker, str]]:
     stand = {"stand": (humans.relaxed, "")}
     if kind == "guest":
         eats = {f"eat{i}": ((lambda b=b: humans.sitting(b)), "chopsticks") for i, b in enumerate((0.0, 0.5, 1.0))}
-        return {**stand, "phone": (humans.phoning, "phone"), **walks, "sit": (humans.sitting, ""), **eats, "carry": (lambda: humans.carrying(humans.relaxed()), "tray"), **carries}
+        return {**stand, "glance": (humans.glancing, ""), "phone": (humans.phoning, "phone"), **walks, "sit": (humans.sitting, ""), **eats, "carry": (lambda: humans.carrying(humans.relaxed()), "tray"), **carries}
     if kind == "crew":
         wipes = {f"wipe{i}": ((lambda i=i: humans.wiping(i)), "cloth") for i in range(4)}
         return {**stand, **walks, **carries, **wipes}
     return {
         "idle0": (humans.relaxed, ""),
-        "idle1": (lambda: humans.serving(0), ""),
+        "idle1": (humans.glancing, ""),
         "order0": (lambda: humans.serving(0), ""),
         "order1": (lambda: humans.serving(1), ""),
         **{f"prepare{i}": ((lambda i=i: humans.working(i)), "ladle") for i in range(4)},

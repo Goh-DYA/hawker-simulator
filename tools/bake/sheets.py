@@ -11,7 +11,7 @@ import math
 import os
 import time
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import kit
 import numpy as np
@@ -33,6 +33,8 @@ class Shot:
         layer: ``full``, ``body`` (no ground shadow), ``shadow`` (only the ground shadow) or
             ``figure`` (the body, with a soft shadow computed from the mesh, which costs far less
             than catching one for every empty pixel around a small figure).
+        masks: Parts to save on their own as ``<key>.<name>``, each chosen by a test of an object
+            and its world centre; the pixels come from the full picture, so the light matches.
         extents: West, east, south and north reach in screen tiles, measured when empty.
     """
 
@@ -41,6 +43,7 @@ class Shot:
     turn: float = 0.0
     share: str = ""
     layer: str = "full"
+    masks: dict[str, Callable[[bpy.types.Object, kit.Vector], bool]] = field(default_factory=dict)
     extents: tuple[float, float, float, float] | None = None
 
     @property
@@ -185,12 +188,17 @@ def _bake_sheet(queue: list[Shot], ratio: float, samples: int, max_tiles: float,
             _hide_from_camera(stands)
         part = kit.render_view(0, width, 0, depth, ratio, path)
         image.alpha_composite(part)
+    parts = {name: _mask(name, shots, shared, width, depth, ratio, path) for name in sorted({name for shot in shots for name in shot.masks})}
     os.remove(path)
     scale = TILE_PX * ratio
     for shot, x, y in placed:
         w, h = shot.size
         left, top = round(x * scale), round((depth - y - h) * scale)
         cell = image.crop((left, top, left + round(w * scale), top + round(h * scale)))
+        for name in shot.masks:
+            piece = np.asarray(cell).copy()
+            piece[..., 3] = np.minimum(piece[..., 3], parts[name][top : top + cell.height, left : left + cell.width])
+            save_sprite(f"{shot.key}.{name}", kit.trim(Image.fromarray(piece), -shot.extents[0], shot.extents[3], ratio))
         if shot.layer == "figure":
             shade = _figure_shadow(shared[shot.share or shot.key], shot, cell.size, scale)
             shade.alpha_composite(cell)
@@ -201,6 +209,39 @@ def _bake_sheet(queue: list[Shot], ratio: float, samples: int, max_tiles: float,
     return queue
 
 
+def _mask(name: str, shots: list[Shot], shared: dict[str, bpy.types.Collection], width: float, depth: float, ratio: float, path: str) -> np.ndarray:
+    """Render how much of each pixel belongs to the objects a mask chooses."""
+    scene = bpy.context.scene
+    white = kit.mat("#ffffff", emit=1.0)
+    hole = bpy.data.materials.get("hole")
+    if not hole:
+        hole, shader = kit._new("hole")
+        tree = hole.node_tree
+        tree.links.new(tree.nodes.new("ShaderNodeHoldout").outputs[0], tree.nodes["Material Output"].inputs[0])
+        del shader
+    kept = []
+    for shot in shots:
+        for obj in shared[shot.share or shot.key].objects:
+            if obj.type not in ("MESH", "CURVE", "FONT"):
+                continue
+            centre = obj.matrix_world @ (sum((kit.Vector(c) for c in obj.bound_box), kit.Vector()) / 8)
+            chosen = name in shot.masks and shot.masks[name](obj, centre)
+            for slot in obj.material_slots:
+                kept.append((slot, slot.link, slot.material))
+                slot.link = "OBJECT"
+                slot.material = white if chosen else hole
+    ground = bpy.data.objects.get("ground")
+    ground.hide_render = True
+    samples, scene.cycles.samples = scene.cycles.samples, 12
+    scene.cycles.use_denoising = False
+    picture = kit.render_view(0, width, 0, depth, ratio, path)
+    scene.cycles.samples, scene.cycles.use_denoising, ground.hide_render = samples, True, False
+    for slot, link, material in kept:
+        slot.material = material
+        slot.link = link
+    return np.asarray(picture)[..., 3]
+
+
 def _tube_reflection(at: kit.Vector) -> None:
     """Hang a pair of ceiling tubes that only glossy surfaces see, for a sheen on table tops.
 
@@ -208,7 +249,7 @@ def _tube_reflection(at: kit.Vector) -> None:
     flat tone; a nearby lamp is what makes laminate and steel read as glossy.
     """
     for dx, dy in ((-0.45, 1.75), (0.75, 1.2)):
-        card = kit.slab(-0.75, 0.75, -0.09, 0.09, 0, 0.01, kit.mat("#fff6e6", emit=7.0), 0)
+        card = kit.slab(-0.75, 0.75, -0.09, 0.09, 0, 0.01, kit.mat("#fff6e6", emit=4.0), 0)
         card.location = (at.x + dx, at.y + dy, 2.75)
         card.visible_camera = card.visible_diffuse = card.visible_shadow = False
         card.visible_transmission = False

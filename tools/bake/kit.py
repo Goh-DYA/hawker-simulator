@@ -89,6 +89,23 @@ def reset(samples: int = 64, has_ground: bool = True) -> None:
     ramp.color_ramp.elements[1].color = (0.86, 0.93, 1.0, 1)
     links.new(ramp.outputs[0], background.inputs[0])
     background.inputs[1].default_value = 0.85
+    # What shiny things reflect is the hall itself: dim stalls round the sides and a grey roof with
+    # bright gaps. Mirroring the plain sky instead turns every steel top white.
+    mirrored = nodes.new("ShaderNodeBackground")
+    roof = nodes.new("ShaderNodeValToRGB")
+    stops = ((0.0, (0.09, 0.075, 0.065)), (0.3, (0.2, 0.185, 0.17)), (0.62, (0.3, 0.3, 0.3)), (0.84, (0.4, 0.42, 0.44)), (1.0, (0.62, 0.65, 0.68)))
+    for index, (position, tone) in enumerate(stops):
+        stop = roof.color_ramp.elements[index] if index < 2 else roof.color_ramp.elements.new(position)
+        stop.position = position
+        stop.color = (*tone, 1)
+    links.new(split.outputs["Z"], roof.inputs[0])
+    links.new(roof.outputs[0], mirrored.inputs[0])
+    path = nodes.new("ShaderNodeLightPath")
+    either = nodes.new("ShaderNodeMixShader")
+    links.new(path.outputs["Is Glossy Ray"], either.inputs[0])
+    links.new(background.outputs[0], either.inputs[1])
+    links.new(mirrored.outputs[0], either.inputs[2])
+    links.new(either.outputs[0], nodes["World Output"].inputs["Surface"])
     sun_data = bpy.data.lights.new("sun", "SUN")
     sun_data.energy = 1.9
     sun_data.angle = math.radians(30)

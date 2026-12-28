@@ -1,0 +1,34 @@
+"""Bake the hall's edge modules, trees and street furniture.
+
+Usage: ``BAKE_CACHE=... python tools/bake/bake_hall.py [--ratio 2] [--samples 48] [names...]``.
+"""
+
+from __future__ import annotations
+
+import argparse
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+import hall
+import sheets
+
+
+def main() -> None:
+    """Parse arguments and bake."""
+    parser = argparse.ArgumentParser()
+    parser.add_argument("names", nargs="*")
+    parser.add_argument("--ratio", type=float, default=2)
+    parser.add_argument("--samples", type=int, default=48)
+    parser.add_argument("--sheet")
+    args = parser.parse_args()
+    names = [n for n in hall.PIECES if not args.names or n in args.names or n.split(".")[0] in args.names]
+    shots = [sheets.Shot(f"hall/{name}", hall.PIECES[name]) for name in names]
+    sheets.bake(shots, args.ratio, args.samples, max_tiles=70)
+    if args.sheet:
+        sheets.contact_sheet([s.key for s in shots], args.sheet, columns=6)
+
+
+if __name__ == "__main__":
+    main()
