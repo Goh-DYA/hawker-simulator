@@ -36,7 +36,7 @@ TILE = 48  # world pixels per tile
 PAGE = 2048
 GAP = 4  # empty pixels between sprites, so filtering never bleeds
 # Opacity of the deepest part of a hanging thing's shadow, out of 255.
-HANGING_SHADE = 78
+HANGING_SHADE = 60
 DISH_RATIO = 3  # pixels per world pixel of a dish on a table
 
 
