@@ -1,0 +1,161 @@
+"""Bake the sprite sheets of guests, stallholders and the table-cleaning crew.
+
+Usage: ``BAKE_CACHE=... python tools/bake/bake_people.py [--ratio 2] [--samples 32] [names...]``
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+import cast
+import humans
+import kit
+import sheets
+from kit import bpy
+
+FACINGS = {"south": 0.0, "north": math.pi, "east": math.pi / 2}
+TRAY = "#4a2a1c"
+
+
+def poses_for(kind: str) -> dict[str, tuple[humans.PoseMaker, str]]:
+    """Map pose names to their joint table and what the hands hold."""
+    walks = {f"walk{i}": ((lambda i=i: humans.walk(i)), "") for i in range(humans.WALK_FRAMES)}
+    carries = {f"carry-walk{i}": ((lambda i=i: humans.carrying(humans.walk(i))), "tray") for i in range(humans.WALK_FRAMES)}
+    stand = {"stand": (humans.relaxed, "")}
+    if kind == "guest":
+        eats = {f"eat{i}": ((lambda b=b: humans.sitting(b)), "chopsticks") for i, b in enumerate((0.0, 0.5, 1.0))}
+        return {**stand, "phone": (humans.phoning, "phone"), **walks, "sit": (humans.sitting, ""), **eats, "carry": (lambda: humans.carrying(humans.relaxed()), "tray"), **carries}
+    if kind == "crew":
+        wipes = {f"wipe{i}": ((lambda i=i: humans.wiping(i)), "cloth") for i in range(4)}
+        return {**stand, **walks, **carries, **wipes}
+    return {
+        "idle0": (humans.relaxed, ""),
+        "idle1": (lambda: humans.serving(0), ""),
+        "order0": (lambda: humans.serving(0), ""),
+        "order1": (lambda: humans.serving(1), ""),
+        **{f"prepare{i}": ((lambda i=i: humans.working(i)), "ladle") for i in range(4)},
+    }
+
+
+class Puppet:
+    """A person kept out of the render, posed again and again and copied as plain meshes."""
+
+    def __init__(self, look: humans.Look) -> None:
+        self.look = look
+        self.rig: bpy.types.Object | None = None
+        self.parts: list[bpy.types.Object] = []
+        self.tray: tuple[float, float] | None = None
+        self.stamp = ""
+
+    def ready(self) -> None:
+        """Create the person if this Blender file does not hold it yet."""
+        if self.stamp and self.stamp in bpy.data.collections:
+            return
+        humans.enable()
+        before = set(bpy.data.objects)
+        self.rig = humans.create(self.look)
+        made = kit.created_since(before)
+        self.stamp = f"puppet-{self.look.name}"
+        home = bpy.data.collections.new(self.stamp)
+        bpy.context.scene.collection.children.link(home)
+        for obj in made:
+            for owner in list(obj.users_collection):
+                owner.objects.unlink(obj)
+            home.objects.link(obj)
+            obj.hide_render = True
+        self.parts = [o for o in made if o.type in ("MESH", "CURVE")]
+
+    def strike(self, pose: humans.PoseMaker, holds: str) -> None:
+        """Pose the person and leave a plain copy standing at the origin."""
+        self.ready()
+        rig = self.rig
+        rig.location = (0, 0, 0)
+        humans.apply_pose(rig, pose())
+        humans.ground(rig, [p for p in self.parts if p.type == "MESH"])
+        lift = rig.location.z
+        bpy.context.view_layer.update()
+        graph = bpy.context.evaluated_depsgraph_get()
+        for part in self.parts:
+            shape = part.evaluated_get(graph)
+            mesh = bpy.data.meshes.new_from_object(shape, depsgraph=graph)
+            if not mesh.vertices:
+                continue
+            copy = bpy.data.objects.new(part.name, mesh)
+            copy.matrix_world = shape.matrix_world.copy()
+            bpy.context.scene.collection.objects.link(copy)
+        hands = {side: rig.matrix_world @ rig.pose.bones[f"finger3-1.{side}"].head for side in "LR"}
+        wrists = {side: rig.matrix_world @ rig.pose.bones[f"wrist.{side}"].head for side in "LR"}
+        self._hold(holds, hands, wrists)
+        # The puppet waits below the floor, out of the way of measuring.
+        rig.location = (0, 0, -50 + lift)
+        bpy.context.view_layer.update()
+
+    def _hold(self, holds: str, hands: dict[str, kit.Vector], wrists: dict[str, kit.Vector]) -> None:
+        """Put a prop in the hands."""
+        right, left = hands["R"], hands["L"]
+        if holds == "tray":
+            y, z = (right.y + left.y) / 2 - 0.05, max(right.z, left.z) + 0.02
+            kit.prism(kit.rounded(0.42, 0.3, 0.05, cy=y), z, z + 0.008, kit.mat(TRAY, rough=0.4), 0.003)
+            kit.prism(kit.rounded(0.44, 0.32, 0.06, cy=y), z + 0.006, z + 0.022, kit.mat("#5a3424", rough=0.4), 0.004)
+            kit.prism(kit.rounded(0.405, 0.285, 0.045, cy=y), z + 0.02, z + 0.0235, kit.mat("#3c2116", rough=0.35), 0.001)
+            self.tray = (y, z + 0.024)
+        elif holds == "phone":
+            slab = kit.group(lambda: kit.box((0, 0, 0), (0.075, 0.15, 0.009), kit.mat("#16181b", rough=0.15, coat=0.8), 0.004), (right.x + 0.015, right.y - 0.03, right.z + 0.03), 0.2, tilt=(-0.5, 0))
+            del slab
+        elif holds == "chopsticks":
+            direction = (right - wrists["R"]).normalized()
+            for dx in (-0.006, 0.006):
+                start = right + kit.Vector((dx, 0, 0.012)) - direction * 0.03
+                tip = right + kit.Vector((0.05 + dx * 0.4, 0, -0.02)) + direction * 0.17
+                kit.tube([tuple(start), tuple(tip)], 0.004, kit.mat("#b98a55", rough=0.5), is_smooth=False)
+        elif holds == "ladle":
+            tip = right + kit.Vector((0.05, -0.2, -0.08))
+            kit.tube([tuple(right + kit.Vector((0, 0.05, 0.03))), tuple(tip)], 0.007, kit.steel(), is_smooth=False)
+            kit.ball(tuple(tip), (0.045, 0.045, 0.02), kit.steel())
+        elif holds == "cloth":
+            kit.box((right.x, right.y - 0.03, right.z - 0.035), (0.17, 0.13, 0.025), kit.mat("#5fa6c9", rough=0.9, bump=0.5), 0.012)
+
+
+def bake_look(look: humans.Look, kind: str, ratio: float, samples: int, only: list[str] | None, facings: list[str]) -> list[str]:
+    """Bake every pose and facing of one person."""
+    puppet = Puppet(look)
+    shots = []
+    for pose, (maker, holds) in poses_for(kind).items():
+        if only and pose not in only:
+            continue
+        for facing in facings:
+            shots.append(sheets.Shot(f"person/{look.name}/{facing}-{pose}", lambda maker=maker, holds=holds: puppet.strike(maker, holds), FACINGS[facing], pose, "figure"))
+    sheets.bake(shots, ratio, samples, max_tiles=400)
+    if puppet.tray:
+        with open(os.path.join(sheets.out_path(f"person/{look.name}"), "tray.json"), "w", encoding="utf-8") as handle:
+            json.dump({"y": puppet.tray[0], "z": puppet.tray[1]}, handle)
+    return [shot.key for shot in shots]
+
+
+def main() -> None:
+    """Parse arguments and bake."""
+    parser = argparse.ArgumentParser()
+    parser.add_argument("names", nargs="*")
+    parser.add_argument("--ratio", type=float, default=2)
+    parser.add_argument("--samples", type=int, default=32)
+    parser.add_argument("--poses", help="comma-separated pose names")
+    parser.add_argument("--facings", default="south,north,east")
+    parser.add_argument("--sheet")
+    args = parser.parse_args()
+    everyone = [(look, "guest") for look in cast.GUESTS] + [(look, "vendor") for look in cast.VENDORS] + [(look, "crew") for look in cast.CREW]
+    chosen = [(look, kind) for look, kind in everyone if not args.names or look.name in args.names or kind in args.names]
+    keys = []
+    for look, kind in chosen:
+        keys += bake_look(look, kind, args.ratio, args.samples, args.poses.split(",") if args.poses else None, args.facings.split(","))
+    if args.sheet:
+        sheets.contact_sheet(keys, args.sheet, columns=23, scale=1)
+
+
+if __name__ == "__main__":
+    main()
