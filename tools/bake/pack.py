@@ -197,20 +197,32 @@ def write_webp(image: Image.Image, folder: str, stem: str, quality: int) -> str:
     return name
 
 
+def feather_shade(image: Image.Image) -> Image.Image:
+    """Fade the cast shadow out towards the picture's edges, leaving the object itself alone."""
+    data = np.asarray(image).copy()
+    alpha = data[..., 3].astype(np.float32)
+    height, width = alpha.shape
+    reach = max(width, height) * 0.2
+    ys, xs = np.mgrid[0:height, 0:width]
+    inside = np.clip(np.minimum(width - 1 - xs, height - 1 - ys) / reach, 0, 1)
+    is_shade = (data[..., :3].max(axis=2) < 40) & (alpha < 200)
+    data[..., 3] = np.where(is_shade, alpha * inside * inside * (3 - 2 * inside), alpha).astype(np.uint8)
+    return Image.fromarray(data)
+
+
 def thumbnail(key: str, size: int, folder: str, name: str) -> None:
-    """One catalogue picture: the sprite centred on a clear square."""
+    """One catalogue picture: the sprite with an even margin."""
     path = os.path.join(OUT, f"{key}.png")
     if not os.path.exists(path):
         return
     image = Image.open(path).convert("RGBA")
     solid = image.getchannel("A").point(lambda a: 255 if a > 150 else 0).getbbox() or image.getbbox()
     pad = round(max(solid[2] - solid[0], solid[3] - solid[1]) * 0.05)
-    image = image.crop((solid[0] - pad, solid[1] - pad, solid[2] + pad, solid[3] + pad))
-    scale = min(size / image.width, size / image.height, 1)
+    image = feather_shade(image.crop((solid[0] - pad, solid[1] - pad, solid[2] + pad * 3, solid[3] + pad * 3)))
+    # Wide things may be wider than the square, because the menus' picture frames are.
+    scale = min(size * 1.5 / image.width, size / image.height, 1)
     image = image.resize((max(1, round(image.width * scale)), max(1, round(image.height * scale))), Image.LANCZOS)
-    square = Image.new("RGBA", (size, size))
-    square.paste(image, ((size - image.width) // 2, (size - image.height) // 2))
-    square.save(os.path.join(folder, f"{name}.webp"), "WEBP", quality=82, alpha_quality=85, method=5)
+    image.save(os.path.join(folder, f"{name}.webp"), "WEBP", quality=84, alpha_quality=85, method=5)
 
 
 def facts() -> dict:
@@ -273,8 +285,8 @@ def main() -> None:
     for path in sorted(glob.glob(os.path.join(OUT, "ground", "*.png"))):
         name = os.path.basename(path)[:-4]
         manifest["ground"][name] = write_webp(Image.open(path).convert("RGB"), pages_dir, f"ground-{name}", 80)
-    for name in furniture.ITEMS:
-        thumbnail(f"placeable/{name}@0", 192, thumb_dir, name)
+    for name, item in furniture.ITEMS.items():
+        thumbnail(f"placeable/{name}@0" + (".0" if item.frames > 1 else ""), 192, thumb_dir, name)
     for stall in stalls.STALLS:
         thumbnail(f"stall/{stall.id}@0", 256, thumb_dir, f"stall.{stall.id}")
     for path in glob.glob(os.path.join(OUT, "dish", "*.0.png")):
@@ -284,7 +296,9 @@ def main() -> None:
         thumbnail(f"dish/{name}.0", 224, thumb_dir, f"dish.{plain}")
     cover = os.path.join(OUT, "cover", "welcome.png")
     if os.path.exists(cover):
-        Image.open(cover).convert("RGB").save(os.path.join(PUBLIC, "welcome.webp"), "WEBP", quality=82, method=6)
+        picture = Image.open(cover).convert("RGB")
+        # Without the strip of blank sky above the roof louvres.
+        picture.crop((0, picture.height * 6 // 100, picture.width, picture.height)).save(os.path.join(PUBLIC, "welcome.webp"), "WEBP", quality=82, method=6)
     with open(os.path.join(PUBLIC, "atlas.json"), "w", encoding="utf-8") as handle:
         json.dump(manifest, handle, separators=(",", ":"))
     total = sum(os.path.getsize(p) for p in glob.glob(os.path.join(PUBLIC, "**", "*"), recursive=True) if os.path.isfile(p))
