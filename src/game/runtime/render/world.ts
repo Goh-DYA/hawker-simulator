@@ -190,6 +190,8 @@ interface MealAnchor {
   readonly faceX: number;
   /** World y of the point of the table nearest the diner, which the diner faces. */
   readonly faceY: number;
+  /** The top the meal is on; absent when no table is close enough. */
+  readonly top?: TableTop;
 }
 
 /**
@@ -338,6 +340,7 @@ export function nearest_table_meal_anchor(
     sortY: bounds.maxY + 0.5,
     faceX: closestX,
     faceY: closestY,
+    top,
   };
 }
 

@@ -24,6 +24,24 @@ const ROAD_TILES = 6;
 /** Tiles of footpath on the far side of the street. */
 const FAR_PATH_TILES = 2;
 
+/** How far a street lamp's head reaches out over the road, in tiles. */
+const LAMP_REACH = 1.07;
+/** Radius of the light under a street lamp, in tiles. */
+const LAMP_RADIUS = 3.6;
+/** The trees, in the order they are planted: no two neighbours alike. */
+const TREES = [
+  "hall/tree.3",
+  "hall/tree.0",
+  "hall/palm.0",
+  "hall/tree.4",
+  "hall/tree.1",
+  "hall/tree.3",
+  "hall/tree.2",
+  "hall/palm.1",
+] as const;
+/** Sizes the planting steps through, so two trees of one kind are never the same height. */
+const TREE_SIZES = [1, 0.9, 1.06, 0.95, 1.1, 0.86, 1.02] as const;
+
 /** A whole-tile piece of ground cut from a repeating picture. */
 export interface GroundPiece {
   readonly id: string;
@@ -46,14 +64,16 @@ export interface Prop {
   readonly y: number;
   /** Tile row it sorts at; its own `y` when absent. */
   readonly sort_y?: number;
-  /** True for steelwork above everyone's heads. */
-  readonly is_overhead?: boolean;
+  /** Size compared with the rendered model; 1 when absent. */
+  readonly scale?: number;
 }
 
 /** Everything around the hall's contents. */
 export interface SurroundPlan {
   readonly ground: readonly GroundPiece[];
   readonly props: readonly Prop[];
+  /** Where the street lamps' light falls, in tiles. */
+  readonly lamps: readonly { readonly x: number; readonly y: number; readonly radius: number }[];
 }
 
 /**
@@ -231,7 +251,12 @@ export function plan_surround(
       sort_y: height,
     });
     if (x + BAY <= width) {
-      props.push({ id: `truss:${x}`, sprite: "hall/truss", x: x + BAY / 2, y: 0.5, sort_y: 0.9 });
+      const middle = x + BAY / 2;
+      props.push(
+        // The roof is cut away along the northern girder; its last strip still covers the wall.
+        { id: `eave:${x}`, sprite: "hall/eave", x: middle, y: 0.5, sort_y: 0.85 },
+        { id: `truss:${x}`, sprite: "hall/truss", x: middle, y: 0.5, sort_y: 0.9 },
+      );
     }
   }
   for (let x = -far; x < width + far; x += BAY) {
@@ -243,8 +268,26 @@ export function plan_surround(
       { id: `far:${x}`, sprite: "hall/kerb.far", x: middle, y: far_kerb_y, sort_y: -100 },
     );
   }
+  for (let x = -far + 5, index = 0; x < width + far; x += 9, index += 1) {
+    props.push({ id: `inlet:${index}`, sprite: "hall/inlet", x, y: kerb_y + 0.42, sort_y: -99 });
+  }
+  props.push(
+    { id: "manhole:0", sprite: "hall/manhole", x: width * 0.3, y: kerb_y + 1.6, sort_y: -99 },
+    { id: "manhole:1", sprite: "hall/manhole", x: width * 0.86, y: kerb_y + 4.3, sort_y: -99 },
+  );
   props.push(...plan_planting(width, height, gates));
-  return { ground, props };
+  const lamps = props
+    .filter(({ sprite }) => sprite === "hall/lamp")
+    .map(({ x, y }) => ({ x, y: y + LAMP_REACH, radius: LAMP_RADIUS }));
+  return { ground, props, lamps };
+}
+
+/** Picks the kind and the size of the tree at a place in the planting order. */
+function pick_tree(index: number): { sprite: string; scale: number } {
+  return {
+    sprite: TREES[index % TREES.length] ?? TREES[0],
+    scale: TREE_SIZES[index % TREE_SIZES.length] ?? 1,
+  };
 }
 
 /**
@@ -267,11 +310,20 @@ function plan_planting(
   for (let x = -5; x < width + 7; x += steps[index % steps.length] ?? 5) {
     props.push({
       id: `tree:n:${index}`,
-      sprite: `hall/tree.${index % 3}`,
+      ...pick_tree(index),
       x,
       y: -3.1 - (index % 2) * 0.7,
     });
-    props.push({ id: `shrub:n:${index}`, sprite: `hall/shrub.${index % 4}`, x: x + 2.1, y: -2.7 });
+    // Shrubs come in loose groups with bare grass between them.
+    for (let plant = 0; plant < [2, 0, 3, 1, 2][index % 5]!; plant += 1) {
+      props.push({
+        id: `shrub:n:${index}:${plant}`,
+        sprite: `hall/shrub.${(index + plant) % 4}`,
+        x: x + 1.7 + plant * 0.72,
+        y: -2.9 - ((index + plant * 2) % 3) * 0.24,
+        scale: 0.82 + ((index * 2 + plant * 3) % 4) * 0.09,
+      });
+    }
     index += 1;
   }
   for (const [side, x] of [
@@ -283,7 +335,7 @@ function plan_planting(
       if (is_on_path) continue;
       props.push({
         id: `tree:${side}:${row}`,
-        sprite: `hall/tree.${(row + (side === "west" ? 1 : 2)) % 3}`,
+        ...pick_tree(row + (side === "west" ? 1 : 4)),
         x,
         y,
       });
@@ -315,7 +367,7 @@ function plan_planting(
   // A second, looser belt behind the first fills the park for wide windows.
   for (let x = -11.3, index = 0; x < width + 13; x += steps[(index + 3) % steps.length] ?? 5) {
     const y = -8.4 - (index % 3) * 0.9;
-    props.push({ id: `tree:n2:${index}`, sprite: `hall/tree.${(index + 2) % 3}`, x, y });
+    props.push({ id: `tree:n2:${index}`, ...pick_tree(index + 3), x, y });
     index += 1;
   }
   for (const [side, x] of [
@@ -328,7 +380,7 @@ function plan_planting(
       const step = (row % 2) * (side === "west" ? -1.8 : 1.8);
       props.push({
         id: `tree:${side}2:${row}`,
-        sprite: `hall/tree.${(row + 2) % 3}`,
+        ...pick_tree(row + (side === "west" ? 3 : 6)),
         x: x + step,
         y,
       });
@@ -339,7 +391,7 @@ function plan_planting(
     const y = height + KERB_OFFSET + ROAD_TILES + FAR_PATH_TILES;
     props.push({
       id: `tree:s:${index}`,
-      sprite: `hall/tree.${(index + 1) % 3}`,
+      ...pick_tree(index + 5),
       x,
       y: y + 1.3 + (index % 2) * 0.5,
     });
@@ -351,6 +403,6 @@ function plan_planting(
     });
     index += 1;
   }
-  props.push({ id: "bicycle", sprite: "hall/bicycle", x: width * 0.58, y: height + 1.4 });
+  props.push({ id: "bikes", sprite: "hall/bike_rack", x: width * 0.58, y: height + 1.5 });
   return props;
 }

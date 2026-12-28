@@ -20,13 +20,12 @@ import {
 } from "@/src/game/core";
 
 import { has_backrest } from "../../art/furniture/seats";
-import type { TableTop } from "../../art/furniture/tables";
 import { EFFECT_SIZE, facing_for_direction, type EffectKind, type Facing } from "../../art/specs";
 import { animationPoseForCustomer } from "../../visuals/customer";
 import { stableVisualHash } from "../../visuals/palette";
 import { visualRecipeForPlaceable } from "../../visuals/placeable";
 import { TILE_SIZE } from "../../world";
-import { daylight_tint, lamp_pulse, lamp_strength } from "../atmosphere";
+import { lamp_pulse, lamp_strength } from "../atmosphere";
 import type { ObjectVisualBounds, RenderContext } from "../context";
 import { CrewMotion } from "../crew";
 import {
@@ -48,13 +47,26 @@ import { STANDARD_PIXEL_RATIO, type TextureStudio } from "../textures";
 import { nearest_table_meal_anchor, type WorldSceneSurface } from "../world";
 import { bare_name, dish_key, guest_name, person_key, placeable_key, stall_key } from "./keys";
 import type { ArtLibrary, ArtSprite } from "./library";
+import {
+  compute_hall_light,
+  get_light_size,
+  get_light_step,
+  LIGHT_SAMPLES,
+  paint_light,
+  type Lamp,
+} from "./light";
 import { MotionTracks, walk_frame } from "./motion";
+import { NO_SHIFT, plan_seat_shifts, rendered_table_top, type SeatShift } from "./seating";
 import { plan_surround, SURROUND_TILES, type SurroundPlan } from "./surround";
 
 /** Depth steps between the layers of one stall, all below anything standing south of it. */
 const LAYER_STEP = 0.00001;
 /** Depth just above the time-of-day tint, for things that give light of their own. */
 const DEPTH_LIT = DEPTH_TINT + 1;
+/** Start of the names of the textures the light over the hall is painted into. */
+const LIGHT_KEY = "baked:light";
+/** The furthest a diner slides towards their table in one simulation step, in world pixels. */
+const SLIDE_STEP = 5;
 /** The warm colour of lamplight on the floor. */
 const LAMP_TINT = 0xffd08a;
 /** Turns a ceiling fan makes per simulated second. */
@@ -136,7 +148,7 @@ export class BakedWorldView {
   private readonly scenery: SlotMap;
   private readonly objects: SlotMap;
   private readonly moving: SlotMap;
-  private readonly tint: Phaser.GameObjects.Graphics;
+  private readonly light: SlotMap;
   /** The ring under the selected guest, redrawn with their motion. */
   private readonly ring: Phaser.GameObjects.Graphics;
   private readonly tracks = new MotionTracks();
@@ -144,7 +156,12 @@ export class BakedWorldView {
   private readonly facings = new Map<string, Facing>();
   private plan: SurroundPlan | undefined;
   private plan_key = "";
-  private tint_key = "";
+  private light_key = "";
+  private light_texture = "";
+  private seat_shifts: ReadonlyMap<string, SeatShift> = new Map();
+  private seated_objects: unknown;
+  /** How far each guest has slid towards their table, at the last two steps. */
+  private slides = new Map<string, { from: SeatShift; to: SeatShift }>();
   private figures: Figure[] = [];
   private plumes: Plume[] = [];
   private spinners: Spinner[] = [];
@@ -168,9 +185,7 @@ export class BakedWorldView {
     this.scenery = new SlotMap(scene.add.image);
     this.objects = new SlotMap(scene.add.image);
     this.moving = new SlotMap(scene.add.image);
-    this.tint = scene.add.graphics();
-    this.tint.setDepth(DEPTH_TINT);
-    this.tint.setBlendMode("MULTIPLY");
+    this.light = new SlotMap(scene.add.image);
     this.ring = scene.add.graphics();
     this.ring.setDepth(DEPTH_LIGHT_POOLS + 0.6);
   }
@@ -189,6 +204,10 @@ export class BakedWorldView {
     this.plumes = [];
     this.spinners = [];
     this.sync_scenery(context);
+    if (context.state.objects !== this.seated_objects) {
+      this.seated_objects = context.state.objects;
+      this.seat_shifts = plan_seat_shifts(context, this.art.manifest);
+    }
     this.sync_objects(context);
     const is_new_step = context.snapshot.tick !== this.last_tick;
     if (is_new_step) this.tracks.begin_step();
@@ -197,7 +216,7 @@ export class BakedWorldView {
     if (is_new_step) this.tracks.end_step();
     this.sync_left_trays(context);
     this.sync_sales(context, is_new_step);
-    this.sync_tint(context);
+    this.sync_light(context);
     this.objects.sweep();
     this.last_tick = context.snapshot.tick;
   }
@@ -238,7 +257,8 @@ export class BakedWorldView {
     this.scenery.destroy();
     this.objects.destroy();
     this.moving.destroy();
-    this.tint.destroy();
+    this.light.destroy();
+    this.studio.release_canvas(this.light_texture);
     this.ring.destroy();
     this.studio.release_all();
   }
@@ -251,18 +271,19 @@ export class BakedWorldView {
     x: number,
     y: number,
     depth: number,
-    look: { alpha?: number; is_flipped?: boolean } = {},
+    look: { alpha?: number; is_flipped?: boolean; scale?: number } = {},
   ): ArtSprite | undefined {
     const sprite = this.art.sprite(key);
     if (!sprite) return undefined;
+    const size = look.scale ?? 1;
     slots.draw(id, {
       key: sprite.key,
       frame: sprite.frame,
-      x: look.is_flipped ? x - sprite.x - sprite.width : x + sprite.x,
-      y: y + sprite.y,
+      x: look.is_flipped ? x - sprite.x - sprite.width : x + sprite.x * size,
+      y: y + sprite.y * size,
       originX: 0,
       originY: 0,
-      scale: sprite.scale,
+      scale: sprite.scale * size,
       depth,
       alpha: look.alpha,
       isFlipped: look.is_flipped,
@@ -302,9 +323,11 @@ export class BakedWorldView {
         prop.sprite,
         prop.x * TILE_SIZE,
         prop.y * TILE_SIZE,
-        prop.sort_y === -100
-          ? DEPTH_FLOOR + 0.5
+        // Kerbs and road markings are flat on the ground, the ironwork just over them.
+        prop.sort_y !== undefined && prop.sort_y <= -99
+          ? DEPTH_FLOOR + 0.6 + (prop.sort_y + 99) * 0.1
           : depth_for(DEPTH_WORLD, (prop.sort_y ?? prop.y) * TILE_SIZE),
+        { scale: prop.scale },
       );
     }
     for (const { x, y } of context.snapshot.routeGuidePoints) {
@@ -335,7 +358,9 @@ export class BakedWorldView {
       const facts = this.art.manifest.placeables[name];
       if (!facts) continue;
       const key = placeable_key(this.art.manifest, object.definitionId, object.rotation);
-      const { centreX: x, centreY: y } = bounds;
+      const shift = this.seat_shifts.get(object.id) ?? NO_SHIFT;
+      const x = bounds.centreX + shift.x;
+      const y = bounds.centreY + shift.y;
       const step = Math.floor((snapshot.tick / STEPS_PER_SECOND) * MOTION_FRAMES_PER_SECOND);
       const suffix = facts.frames ? `.${this.is_reduced ? 0 : step % facts.frames}` : "";
       if (facts.band === "over") {
@@ -594,6 +619,12 @@ export class BakedWorldView {
   private sync_guests(context: RenderContext, is_new_step: boolean): void {
     const { snapshot, state, catalog } = context;
     const present = new Set<string>();
+    const seat_of = new Map(
+      Object.entries(snapshot.seatReservations).map(([key, customer_id]) => [
+        customer_id,
+        key.slice(0, key.lastIndexOf(":")),
+      ]),
+    );
     for (const customer of snapshot.customers) {
       present.add(customer.id);
       const seed = stableVisualHash(customer.id);
@@ -609,6 +640,8 @@ export class BakedWorldView {
       const y = (position.y + 0.5) * TILE_SIZE;
       const next = customer.path[customer.pathIndex];
       const is_eating = pose === "eat";
+      if (is_new_step)
+        this.slide_guest(customer.id, is_eating ? seat_of.get(customer.id) : undefined);
       const before = this.facings.get(customer.id) ?? "south";
       let facing = before;
       if (next) {
@@ -697,6 +730,23 @@ export class BakedWorldView {
       });
     }
     for (const id of [...this.facings.keys()]) if (!present.has(id)) this.facings.delete(id);
+    for (const id of [...this.slides.keys()]) if (!present.has(id)) this.slides.delete(id);
+  }
+
+  /** Moves a guest one step towards where their seat is drawn, or back onto the grid. */
+  private slide_guest(id: string, seat_object_id: string | undefined): void {
+    const goal = (seat_object_id && this.seat_shifts.get(seat_object_id)) || NO_SHIFT;
+    const from = this.slides.get(id)?.to ?? NO_SHIFT;
+    const dx = goal.x - from.x;
+    const dy = goal.y - from.y;
+    const distance = Math.hypot(dx, dy);
+    if (distance === 0) {
+      if (goal === NO_SHIFT || (goal.x === 0 && goal.y === 0)) this.slides.delete(id);
+      else this.slides.set(id, { from: goal, to: goal });
+      return;
+    }
+    const share = Math.min(1, SLIDE_STEP / distance);
+    this.slides.set(id, { from, to: { x: from.x + dx * share, y: from.y + dy * share } });
   }
 
   private sync_crew(context: RenderContext, is_new_step: boolean): void {
@@ -732,23 +782,8 @@ export class BakedWorldView {
   /** Finds a diner's place on the rendered table nearest their seat. */
   private meal_anchor(context: RenderContext, x: number, y: number) {
     return nearest_table_meal_anchor(context, x, y, (object, bounds) =>
-      this.table_top(object, bounds),
+      rendered_table_top(this.art.manifest, object, bounds),
     );
-  }
-
-  private table_top(object: PlacedObject, bounds: ObjectVisualBounds): TableTop | undefined {
-    const top = this.art.manifest.placeables[bare_name(object.definitionId)]?.top;
-    if (!top) return undefined;
-    const [shape, half_width, half_depth, lift] = top;
-    const is_turned = object.rotation === 90 || object.rotation === 270;
-    return {
-      shape: shape === "rect" ? "rect" : "ellipse",
-      centreX: bounds.centreX,
-      centreY: bounds.centreY,
-      halfWidth: is_turned ? half_depth : half_width,
-      halfDepth: is_turned ? half_width : half_depth,
-      lift,
-    };
   }
 
   private sync_left_trays(context: RenderContext): void {
@@ -806,22 +841,43 @@ export class BakedWorldView {
     }
   }
 
-  private sync_tint(context: RenderContext): void {
-    const { map, elapsedMs } = context.snapshot;
-    const colour = daylight_tint(elapsedMs);
-    const key = `${colour}:${map.width}x${map.height}`;
-    if (key === this.tint_key) return;
-    this.tint_key = key;
-    this.tint.clear();
-    if (colour === 0xffffff) return;
-    const margin = SURROUND_TILES * TILE_SIZE;
-    this.tint.fillStyle(colour, 1);
-    this.tint.fillRect(
-      -margin,
-      -margin,
-      map.width * TILE_SIZE + margin * 2,
-      map.height * TILE_SIZE + margin * 2,
-    );
+  /** Repaints the light over the scene when the clock, the map or a lamp has changed. */
+  private sync_light(context: RenderContext): void {
+    const { map, elapsedMs, objects } = context.snapshot;
+    const lamps: Lamp[] = [...(this.plan?.lamps ?? [])];
+    for (const object of objects) {
+      const reach = this.art.manifest.placeables[bare_name(object.definitionId)]?.light;
+      const bounds = reach && boundsForObject(object, context.catalog);
+      if (!reach || !bounds) continue;
+      lamps.push({
+        x: bounds.centreX / TILE_SIZE,
+        y: bounds.centreY / TILE_SIZE,
+        radius: (reach / TILE_SIZE) * 1.5,
+      });
+    }
+    const step = get_light_step(elapsedMs);
+    const key = `${step}:${map.width}x${map.height}:${lamps.map(({ x, y, radius }) => `${x},${y},${radius}`).join("|")}`;
+    const before = this.light_texture;
+    if (key !== this.light_key) {
+      this.light_key = key;
+      const { width, height } = get_light_size(map);
+      // A hall that grows gets a new texture, so the sprite never shows one that is gone.
+      this.light_texture = `${LIGHT_KEY}:${width}x${height}`;
+      this.studio.paint_canvas(this.light_texture, width, height, (pixels) =>
+        paint_light(pixels, map, compute_hall_light(step), lamps),
+      );
+    }
+    this.light.draw("light", {
+      key: this.light_texture,
+      x: -SURROUND_TILES * TILE_SIZE,
+      y: -SURROUND_TILES * TILE_SIZE,
+      originX: 0,
+      originY: 0,
+      scale: TILE_SIZE / LIGHT_SAMPLES,
+      depth: DEPTH_TINT,
+      blend: "MULTIPLY",
+    });
+    if (before && before !== this.light_texture) this.studio.release_canvas(before);
   }
 
   /**
@@ -852,9 +908,12 @@ export class BakedWorldView {
   private draw_figure(figure: Figure, clock: number, fraction: number): void {
     const at = this.tracks.sample(figure.id, fraction);
     if (!at) return;
-    const x = (at.x + 0.5) * TILE_SIZE;
-    const y = (at.y + 0.5) * TILE_SIZE;
-    const depth = depth_for(DEPTH_WORLD, y + TILE_SIZE / 2 + 0.5);
+    const { from, to } = this.slides.get(figure.id) ?? { from: NO_SHIFT, to: NO_SHIFT };
+    const x = (at.x + 0.5) * TILE_SIZE + from.x + (to.x - from.x) * fraction;
+    const row_y = (at.y + 0.5) * TILE_SIZE;
+    const y = row_y + from.y + (to.y - from.y) * fraction;
+    // Whoever has pulled up to a table still sorts with their own seat.
+    const depth = depth_for(DEPTH_WORLD, row_y + TILE_SIZE / 2 + 0.5);
     let { pose } = figure as { pose: string };
     if (figure.pose === "walk" || figure.pose === "carry-walk") {
       pose = this.is_reduced

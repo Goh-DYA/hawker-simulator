@@ -26,6 +26,7 @@ import { OVERHANG, type PaintFrame } from "../art/specs";
 import { TILE_SIZE } from "../world";
 import { placeable_key, stall_key } from "./baked/keys";
 import type { ArtLibrary, ArtSprite } from "./baked/library";
+import { NO_SHIFT, plan_seat_shifts, type SeatShift } from "./baked/seating";
 import type { OverlayContext } from "./context";
 import {
   boundsForObject,
@@ -65,6 +66,9 @@ export class OverlayView {
   /** The tile the game starts on, which nobody has pointed at yet. */
   private first_hover: GridPoint | undefined;
   private readonly createImage: ImageFactory;
+  /** Where the rendered view draws the seats, worked out once for each layout. */
+  private seat_shifts: ReadonlyMap<string, SeatShift> = new Map();
+  private seated_objects: unknown;
 
   /**
    * @param scene - The scene's image and graphics factories.
@@ -141,6 +145,10 @@ export class OverlayView {
         else floor.lineBetween(point.x + 21, point.y - 12, point.x + 21, point.y + 12);
       });
     }
+    if (this.art && state.objects !== this.seated_objects) {
+      this.seated_objects = state.objects;
+      this.seat_shifts = plan_seat_shifts(context, this.art.manifest);
+    }
     const seats = getSeatLocations(state.objects, catalog);
     const seated = new Set(
       snapshot.customers.filter(({ status }) => status === "eating").map(({ id }) => id),
@@ -150,8 +158,13 @@ export class OverlayView {
       if (seated.has(customer_id)) continue;
       const seat = seats.find((location) => `${location.objectId}:${location.index}` === key);
       if (!seat) continue;
+      const shift = this.seat_shifts.get(seat.objectId) ?? NO_SHIFT;
       floor.lineStyle(2, SEAT_BLUE, 0.85);
-      floor.strokeCircle((seat.point.x + 0.5) * TILE_SIZE, (seat.point.y + 0.5) * TILE_SIZE + 2, 15);
+      floor.strokeCircle(
+        (seat.point.x + 0.5) * TILE_SIZE + shift.x,
+        (seat.point.y + 0.5) * TILE_SIZE + shift.y + 2,
+        15,
+      );
     }
   }
 
