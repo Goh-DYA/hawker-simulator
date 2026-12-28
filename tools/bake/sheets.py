@@ -197,7 +197,7 @@ def _bake_sheet(queue: list[Shot], ratio: float, samples: int, max_tiles: float,
         cell = image.crop((left, top, left + round(w * scale), top + round(h * scale)))
         for name in shot.masks:
             piece = np.asarray(cell).copy()
-            piece[..., 3] = np.minimum(piece[..., 3], parts[name][top : top + cell.height, left : left + cell.width])
+            piece[..., 3] = np.minimum(piece[..., 3], np.asarray(Image.fromarray(parts[name]).crop((left, top, left + cell.width, top + cell.height))))
             save_sprite(f"{shot.key}.{name}", kit.trim(Image.fromarray(piece), -shot.extents[0], shot.extents[3], ratio))
         if shot.layer == "figure":
             shade = _figure_shadow(shared[shot.share or shot.key], shot, cell.size, scale)

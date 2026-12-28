@@ -962,36 +962,32 @@ def giant_ceiling_fan():
 FAN_PHASE = 0.0
 
 
-def cage(radius, depth, tone, count=22):
+def cage(radius, depth, tone, count=16):
     """A wire guard in the xz plane, facing south."""
-    for r in (1.0, 0.72, 0.42, 0.16):
-        for y in (-depth / 2, depth / 2):
-            bulge = (1 - r) * 0.05
-            yy = y - bulge if y < 0 else y + bulge
-            tube([(radius * r * math.cos(a), yy, radius * r * math.sin(a)) for a in [i * math.pi / 14 for i in range(28)]], 0.007 if r == 1 else 0.004, tone, is_closed=True)
+    front, back = -depth / 2, depth / 2
+    for r, y, thick in ((1.0, front, 0.011), (1.0, back, 0.009), (0.62, front - 0.022, 0.005), (0.22, front - 0.04, 0.006)):
+        tube([(radius * r * math.cos(a), y, radius * r * math.sin(a)) for a in [i * math.pi / 18 for i in range(36)]], thick, tone, is_closed=True)
     for i in range(count):
         a = i * 2 * math.pi / count
         c, s = math.cos(a), math.sin(a)
-        tube([(0.05 * c, -depth / 2 - 0.05, 0.05 * s), (radius * 0.55 * c, -depth / 2 - 0.03, radius * 0.55 * s), (radius * c, -depth / 2, radius * s), (radius * c, depth / 2, radius * s)], 0.0035, tone)
+        tube([(radius * 0.22 * c, front - 0.04, radius * 0.22 * s), (radius * 0.62 * c, front - 0.022, radius * 0.62 * s), (radius * c, front, radius * s), (radius * c, back, radius * s)], 0.0042, tone)
 
 
 def upright_fan(radius, tone, blade, count=3):
-    """A caged fan head facing south around the origin."""
+    """A caged fan head facing south around the origin, its blades blurred by their speed."""
     cage(radius, 0.12, tone)
-    for i in range(count):
-        a = FAN_PHASE + i * 2 * math.pi / count
-
-        def leaf():
-            obj = prism([(0.04, -0.03), (radius * 0.5, -radius * 0.32), (radius * 0.86, -radius * 0.26), (radius * 0.9, 0.02), (radius * 0.5, radius * 0.14), (0.04, 0.03)], -0.006, 0.006, blade, 0.003)
-            obj.rotation_euler.x = 0.35
-
-        inner = group(leaf, (0, 0, 0), a)
-        inner.parent = None
-        holder = bpy.data.objects.new("holder", None)  # noqa: F405
-        bpy.context.scene.collection.objects.link(holder)  # noqa: F405
-        inner.parent = holder
-        holder.rotation_euler.x = math.pi / 2
-    hub = group(lambda: cylinder((0, 0, -0.05), 0.05, 0.1, blade))
+    colour = tuple(blade.node_tree.nodes["Principled BSDF"].inputs["Base Color"].default_value[:3])
+    # At speed the blades smear into a see-through disc with a few brighter sweeps.
+    for reach, share, alpha, y in ((0.93, 1.0, 0.42, 0.012), (0.9, 0.3, 0.3, 0.0), (0.9, 0.12, 0.3, -0.008)):
+        haze = mat("#ffffff", rough=0.5, alpha=alpha)
+        haze.node_tree.nodes["Principled BSDF"].inputs["Base Color"].default_value = (*colour, 1)
+        for i in range(1 if share == 1.0 else count):
+            start = FAN_PHASE + i * 2 * math.pi / count
+            span = 2 * math.pi * share
+            rim = [(radius * reach * math.cos(start + span * k / 40), radius * reach * math.sin(start + span * k / 40)) for k in range(41 if share < 1 else 40)]
+            petal = group(lambda rim=rim, share=share: prism(rim if share == 1.0 else [(0.0, 0.0), *rim], -0.001, 0.001, haze, 0), (0, y, 0))
+            petal.rotation_euler.x = math.pi / 2
+    hub = group(lambda: cylinder((0, 0, -0.05), 0.055, 0.1, blade))
     hub.rotation_euler.x = math.pi / 2
     motor = group(lambda: cylinder((0, 0, 0), 0.075, 0.16, tone))
     motor.rotation_euler.x = -math.pi / 2
@@ -1358,11 +1354,11 @@ def family_care_room():
     accent = mat("#2f7d6b", rough=0.6)
     slab(-0.94, 0.94, -0.94, 0.94, 0, 0.03, wood("#c49a63", "#a4743d"), 0)
     slab(-0.95, 0.95, 0.87, 0.95, 0, 1.5, wall, 0.008)
-    slab(-0.95, -0.87, -0.95, 0.95, 0, 1.5, wall, 0.008)
-    slab(0.87, 0.95, -0.95, 0.95, 0, 1.5, wall, 0.008)
+    slab(-0.95, -0.87, -0.87, 0.87, 0, 1.5, wall, 0.004)
+    slab(0.87, 0.95, -0.87, 0.87, 0, 1.5, wall, 0.004)
     slab(-0.95, -0.2, -0.95, -0.87, 0, 0.7, wall, 0.008)
     slab(0.55, 0.95, -0.95, -0.87, 0, 0.7, wall, 0.008)
-    for x0, x1, y0, y1 in ((-0.96, 0.96, 0.86, 0.96), (-0.96, -0.86, -0.96, 0.96), (0.86, 0.96, -0.96, 0.96)):
+    for x0, x1, y0, y1 in ((-0.96, 0.96, 0.86, 0.96), (-0.96, -0.86, -0.87, 0.86), (0.86, 0.96, -0.87, 0.86)):
         slab(x0, x1, y0, y1, 1.5, 1.54, accent, 0.006)
     for x0, x1 in ((-0.96, -0.2), (0.55, 0.96)):
         slab(x0, x1, -0.96, -0.86, 0.7, 0.73, accent, 0.006)

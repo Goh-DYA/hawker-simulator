@@ -24,7 +24,7 @@ def steelwork():
 
 def coping():
     """Terracotta coping on the low walls."""
-    return mat("#a5482a", rough=0.5, vary=0.15, vary_scale=8)
+    return mat("#a8583c", rough=0.55, vary=0.22, vary_scale=9, bump=0.12)
 
 
 def i_column(x, y, height, is_cut=False):
@@ -58,10 +58,13 @@ def truss_y(x, y0, y1, z, h=0.42):
 
 
 def low_wall_x(x0, x1, y=0.0, h=0.5):
-    """A rendered dwarf wall with a tile skirting inside and a coping."""
-    slab(x0, x1, y - 0.11, y + 0.11, 0, h, mat(WALL, rough=0.7, vary=0.07, vary_scale=3, bump=0.08), 0)
-    slab(x0, x1, y - 0.122, y + 0.122, 0, 0.2, tiles("#2f6b4c", "#d9d2c2", size=0.1, gap=0.05), 0)
-    slab(x0, x1, y - 0.15, y + 0.15, h, h + 0.055, coping(), 0)
+    """A rendered dwarf wall with a tile skirting inside and a jointed coping."""
+    slab(x0, x1, y - 0.1, y + 0.1, 0, h, mat(WALL, rough=0.7, vary=0.07, vary_scale=3, bump=0.08), 0)
+    slab(x0 + 0.003, x1 - 0.003, y - 0.11, y + 0.11, 0, 0.2, tiles("#2f6b4c", "#d9d2c2", size=0.1, gap=0.05), 0)
+    n = max(1, round((x1 - x0) / 0.5))
+    for i in range(n):
+        a, b = x0 + (x1 - x0) * i / n, x0 + (x1 - x0) * (i + 1) / n
+        slab(a + 0.003, b - 0.003, y - 0.13, y + 0.13, h, h + 0.05, coping(), 0.008)
 
 
 def low_wall_y(y0, y1, x=0.0, h=0.5):
@@ -187,22 +190,55 @@ def kerb():
 # --------------------------------------------------------------------------- outside
 
 
-def street_tree(height, stems, seed):
-    """A broad roadside tree: scanned stems leaning out from one base, as a rain tree forks low."""
+def crown(at, height, turn, tilt=(0, 0)):
+    """A scanned crown without its own trunk, which the modelled limbs stand in for."""
+    model("tree_small_02", at, height, turn=turn, tilt=tilt)
+    for name in ("tree_small_02_trunk",):
+        material = bpy.data.materials.get(name)
+        if material:
+            nodes, links = material.node_tree.nodes, material.node_tree.links
+            links.new(nodes.new("ShaderNodeBsdfTransparent").outputs[0], next(n for n in nodes if n.type == "OUTPUT_MATERIAL").inputs[0])
+
+
+def street_tree(height, spread, limbs, seed):
+    """A young rain tree: one trunk that forks above head height into a wide umbrella crown."""
     rng = random.Random(seed)
-    for k in range(stems):
-        turn = k * math.tau / stems + rng.uniform(-0.3, 0.3)
-        lean = rng.uniform(0.16, 0.34) if k else 0.04
-        way = turn * 1.7 + seed
-        model("tree_small_02", (0.09 * math.cos(way), 0.09 * math.sin(way), -0.02), height * rng.uniform(0.86, 1.04), turn=turn, tilt=(lean * math.cos(way), lean * math.sin(way)))
-    cylinder((0, 0, 0.0), 0.62, 0.016, mat("#4a3524", rough=0.95, bump=0.6, bump_scale=30), sides=40)
+    bark = mat("#6e6354", rough=0.95, vary=0.45, vary_scale=16, bump=0.9, bump_scale=26)
+    fork = height * 0.36
+    bend = (rng.uniform(-0.1, 0.1), rng.uniform(-0.06, 0.06))
+    tube([(0, 0, -0.05), (bend[0], bend[1], fork * 0.5), (0, 0, fork)], 0.15, bark, taper=(1.25, 0.95, 0.85))
+    for k in range(5):
+        way = k * math.tau / 5 + seed
+        tube([(0.06 * math.cos(way), 0.06 * math.sin(way), 0.2), (0.17 * math.cos(way), 0.17 * math.sin(way), 0.05), (0.36 * math.cos(way), 0.36 * math.sin(way), -0.03)], 0.06, bark, taper=(1.0, 0.9, 0.3))
+    for k in range(limbs):
+        way = k * math.tau / limbs + rng.uniform(-0.2, 0.2) + seed
+        reach = spread * rng.uniform(0.3, 0.42)
+        tip = (reach * math.cos(way), reach * math.sin(way), fork + height * rng.uniform(0.1, 0.17))
+        tube([(0, 0, fork - 0.12), (tip[0] * 0.4, tip[1] * 0.4, fork + 0.12), tip], 0.085, bark, taper=(1.0, 0.8, 0.45))
+        # Each limb carries a whole scanned crown, sunk so that its own bare stem is hidden.
+        lean = rng.uniform(0.22, 0.4)
+        sink = height * 0.18
+        crown((tip[0] * 0.8, tip[1] * 0.8, tip[2] - sink), height * rng.uniform(0.56, 0.66), way * 2.3, (-lean * math.sin(way), lean * math.cos(way)))
+    crown((0, 0, fork - height * 0.06), height * 0.7, seed * 1.3)
 
 
-piece("tree.0")(lambda: street_tree(3.7, 5, 1))
-piece("tree.1")(lambda: street_tree(3.3, 4, 4))
-piece("tree.2")(lambda: street_tree(4.1, 6, 9))
-for _i, _name in enumerate(("shrub_01", "shrub_02", "shrub_03", "shrub_04")):
-    piece(f"shrub.{_i}")(lambda name=_name: model(name, height=0.62, turn=0.7))
+piece("tree.0")(lambda: street_tree(5.2, 3.6, 6, 1))
+piece("tree.1")(lambda: street_tree(4.7, 3.2, 6, 4))
+piece("tree.2")(lambda: street_tree(5.8, 4.2, 7, 9))
+
+
+def shrub(seed):
+    """A loose clump of tropical foliage growing in the grass."""
+    rng = random.Random(seed)
+    greens = (("#47803a", "#8ab562"), ("#5b8a34", "#a5c163"), ("#3b7440", "#79a65b"), ("#7f3a48", "#b06a6c"))
+    for k in range(5):
+        a, r = k * 2.4 + seed, 0.12 + 0.05 * k
+        tone, tip = greens[3 if (k + seed) % 5 == 4 else (k + seed) % 3]
+        plants.strap_clump(r * math.cos(a), r * math.sin(a) * 0.8, 0, rng.uniform(0.34, 0.6), 18, plants.leaf_mat(tone, tip), seed * 10 + k, rng.uniform(0.06, 0.11), 0.75)
+
+
+for _i in range(4):
+    piece(f"shrub.{_i}")(lambda i=_i: shrub(i + 1))
 
 
 @piece("lamp")

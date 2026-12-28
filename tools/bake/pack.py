@@ -75,6 +75,9 @@ def read_sprites() -> dict[str, dict[str, tuple[Image.Image, float, float, float
         # Alpha below this is path-tracing dust, which would only cost bytes.
         alpha = image.getchannel("A").point(lambda a: 0 if a < 4 else a)
         image.putalpha(alpha)
+        if name.startswith("tree"):
+            # The crowns stand in full sun, outside the roof the sprites are lit under.
+            image = Image.merge("RGBA", (*(band.point(lambda v, g=gain: min(255, round(255 * (v / 255) ** 0.8 * g))) for band, gain in zip(image.split()[:3], (1.06, 1.04, 0.9))), alpha))
         box = alpha.getbbox()
         if not box:
             return None

@@ -164,13 +164,13 @@ def mixed_row(x0, x1, z, count, height, seed):
         y = rng.uniform(-0.05, 0.05)
         kind = i % 4
         if kind == 0:
-            model("fern_02", (x, y, z), height=height * 0.85, turn=rng.uniform(0, 6))
+            model("fern_02", (x, y, z), height=height * 0.85, turn=rng.uniform(0, 6), only=_single)
         elif kind == 1:
-            model("calathea_orbifolia_01", (x, y, z), height=height * 0.8, turn=rng.uniform(0, 6), only=_single)
+            strap_clump(x, y, z, height * 0.8, 15, leaf_mat("#3f7d3a", "#8cb86a"), seed + i, 0.095, 0.75)
         elif kind == 2:
-            strap_clump(x, y, z, height * 0.9, 13, leaf_mat("#4b8f34", "#86b552"), seed + i, 0.035, 0.55)
+            strap_clump(x, y, z, height * 0.95, 16, leaf_mat("#4b8f34", "#86b552"), seed + i, 0.035, 0.55)
         else:
-            model("anthurium_botany_01", (x, y, z), height=height * 0.85, turn=rng.uniform(0, 6), only=_single)
+            strap_clump(x, y, z, height * 0.75, 14, leaf_mat("#7a3346", "#a85a5f"), seed + i, 0.08, 0.7)
 
 
 def _single(name: str) -> bool:
@@ -199,17 +199,27 @@ def vase_flowers():
 
 
 def table_herb_planter():
-    """Potted herbs in a small box, at table height so it reads as sitting on a table."""
-    for y in (-0.1, 0.1):
-        slab(-0.25, 0.25, y - 0.012, y + 0.012, 0.75, 0.88, wood("#b98550", "#85582c"), 0.004)
-    for x in (-0.25, 0.25):
-        slab(x - 0.012, x + 0.012, -0.11, 0.11, 0.75, 0.88, wood("#b98550", "#85582c", axis="y"), 0.004)
-    slab(-0.24, 0.24, -0.09, 0.09, 0.75, 0.86, soil(), 0)
+    """Potted herbs in a timber box on a slim stand, with a clay pot on the shelf below."""
+    timber, turned = wood("#b98550", "#85582c"), wood("#b98550", "#85582c", axis="y")
+    for x in (-0.29, 0.29):
+        for y in (-0.13, 0.13):
+            slab(x - 0.018, x + 0.018, y - 0.018, y + 0.018, 0, 0.6, timber, 0.004)
+        slab(x - 0.012, x + 0.012, -0.112, 0.112, 0.2, 0.235, turned, 0.003)
+    for k in range(3):
+        slab(-0.27, 0.27, -0.115 + k * 0.08, -0.045 + k * 0.08, 0.237, 0.252, timber, 0.003)
+    for y in (-0.15, 0.15):
+        slab(-0.33, 0.33, y - 0.014, y + 0.014, 0.58, 0.76, timber, 0.005)
+    for x in (-0.33, 0.33):
+        slab(x - 0.014, x + 0.014, -0.135, 0.135, 0.581, 0.759, turned, 0.005)
+    slab(-0.315, 0.315, -0.135, 0.135, 0.585, 0.73, soil(), 0)
     rng = random.Random(4)
-    points = [(rng.gauss(0, 0.1), rng.gauss(0, 0.04), 0.88 + abs(rng.gauss(0.05, 0.04))) for _ in range(150)]
-    bush_leaves(points, 0.06, leaf_mat("#4f9a3a", "#83b850"), 5, leaf_mat("#3b7d2e", "#6fa04a"))
-    for i in range(5):
-        ball((rng.uniform(-0.16, 0.16), rng.uniform(-0.05, 0.05), 0.96), (0.011, 0.011, 0.03), mat("#d2281c", rough=0.2, coat=0.6), 2)
+    points = [(max(-0.3, min(0.3, rng.gauss(0, 0.15))), max(-0.13, min(0.13, rng.gauss(0, 0.065))), 0.75 + abs(rng.gauss(0.06, 0.05))) for _ in range(260)]
+    bush_leaves(points, 0.075, leaf_mat("#4f9a3a", "#83b850"), 5, leaf_mat("#3b7d2e", "#6fa04a"))
+    for _ in range(8):
+        ball((rng.uniform(-0.24, 0.24), rng.uniform(-0.1, 0.06), 0.86), (0.013, 0.013, 0.036), mat("#d2281c", rough=0.2, coat=0.6), 2)
+    small = group(lambda: pot(0.085, 0.13, terracotta()), (-0.12, 0, 0.252))
+    small.name = "shelf pot"
+    strap_clump(-0.12, 0, 0.36, 0.17, 12, leaf_mat("#5c9b3f", "#8fbd5c"), 6, 0.02, 0.6)
 
 
 def tall_areca_planter():
@@ -226,7 +236,7 @@ def trough(width, depth, height, material):
 def fern_trough():
     trough(2.8, 0.44, 0.34, mat("#6d7a78", rough=0.55, vary=0.08, bump=0.15))
     for i in range(7):
-        model("fern_02", (-1.18 + i * 0.393, 0.02 * (i % 3 - 1), 0.34), height=0.5 + 0.05 * (i % 3), turn=i * 1.1)
+        model("fern_02", (-1.18 + i * 0.393, 0.02 * (i % 3 - 1), 0.34), height=0.5 + 0.05 * (i % 3), turn=i * 1.1, only=_single)
 
 
 def vine_trellis():
@@ -269,7 +279,7 @@ def rain_garden_pot():
     cylinder((0, 0, 0.35), 0.66, 0.012, mat("#23403a", rough=0.03, coat=1))
     model("calathea_orbifolia_01", (-0.2, 0.22, 0.35), height=0.75, only=_single)
     strap_clump(0.26, 0.24, 0.35, 0.85, 16, leaf_mat("#4b8f34", "#86b552"), 4, 0.045, 0.5)
-    model("fern_02", (0.36, -0.2, 0.35), height=0.42)
+    model("fern_02", (0.36, -0.2, 0.35), height=0.42, only=_single)
     model("anthurium_botany_01", (-0.34, -0.16, 0.35), height=0.48, only=_single)
     rng = random.Random(3)
     for i in range(9):
@@ -304,7 +314,7 @@ def dwarf_banana_planter():
     banana(-0.2, -0.12, 0.44, 0.95, 5, 6)
     for i in range(5):
         a = 3.5 + i * 0.6
-        model("fern_02", (0.34 * math.cos(a), 0.34 * math.sin(a), 0.44), height=0.28, turn=i)
+        model("fern_02", (0.34 * math.cos(a), 0.34 * math.sin(a), 0.44), height=0.28, turn=i, only=_single)
 
 
 def pandan_border_bed():
@@ -344,7 +354,7 @@ def frangipani_tree_planter():
             a = k * 1.256 + rng.uniform(0, 1)
             flower(end.x + 0.055 * math.cos(a), end.y + 0.055 * math.sin(a), end.z + 0.07, 0.048, mat("#fdf6df", rough=0.5, sss=0.3, second="#f5c93f", vary=0.2), mat("#f0b01e", rough=0.6), 5, (0.35 * math.sin(a), 0.35 * math.cos(a)), a)
     for i in range(6):
-        model("periwinkle_plant" if i % 2 else "fern_02", (rng.uniform(-0.42, 0.42), rng.uniform(-0.45, -0.1), 0.4), height=0.2)
+        model("periwinkle_plant" if i % 2 else "fern_02", (rng.uniform(-0.42, 0.42), rng.uniform(-0.45, -0.1), 0.4), height=0.2, only=(lambda n: "_01_LOD0" in n) if i % 2 else _single)
 
 
 def bougainvillea_arch():
@@ -375,7 +385,7 @@ def bougainvillea_arch():
 def water_feature(phase):
     """A tiled basin with a spill bowl; ``phase`` (0-1) moves the ripples through one loop."""
     slab(-0.92, 0.92, -0.92, 0.92, 0, 0.32, tiles("#2f7f86", "#cfd8d2", 0.077, "#226a74"), 0.006)
-    for x0, x1, y0, y1 in ((-0.95, 0.95, 0.8, 0.95), (-0.95, 0.95, -0.95, -0.8), (-0.95, -0.8, -0.95, 0.95), (0.8, 0.95, -0.95, 0.95)):
+    for x0, x1, y0, y1 in ((-0.95, 0.95, 0.8, 0.95), (-0.95, 0.95, -0.95, -0.8), (-0.95, -0.8, -0.8, 0.8), (0.8, 0.95, -0.8, 0.8)):
         slab(x0, x1, y0, y1, 0.32, 0.39, mat("#d8cfba", rough=0.55, vary=0.06, bump=0.15), 0.014)
     steps = 110
     bm = bmesh.new()  # noqa: F405

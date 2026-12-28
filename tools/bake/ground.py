@@ -54,34 +54,49 @@ def clean_piece(source: np.ndarray, size: int, rng: np.random.Generator) -> np.n
     return best
 
 
-def hall_floor(px: int = 128, per_tile: int = 4) -> Image.Image:
-    """Grey quarry tile with terracotta aisles, four tiles to the metre, as at Maxwell."""
+def hall_floor(px: int = 128, per_tile: int = 3) -> Image.Image:
+    """Grey quarry tile with terracotta aisles, three tiles to the metre, as at Maxwell."""
     side = SPAN * px
-    tile = px // per_tile
+    tile = 43 if per_tile == 3 else px // per_tile
+    laid = SPAN * per_tile * tile
     rng = np.random.default_rng(4)
-    clay = level(scan("red_brick_pavers", 1024), (0.545, 0.345, 0.265), 1.2)
-    clay_two = level(scan("terrazzo_tiles", 1024), (0.57, 0.365, 0.28), 0.4)
-    stone = level(scan("concrete_pavement", 1024), (0.655, 0.625, 0.575), 0.9)
-    out = np.empty((side, side, 3), np.float32)
+    clay = level(scan("red_brick_pavers", 1024), (0.60, 0.39, 0.30), 0.8)
+    clay_two = level(scan("terrazzo_tiles", 1024), (0.615, 0.405, 0.315), 0.25)
+    stone = level(scan("concrete_pavement", 1024), (0.69, 0.665, 0.62), 0.5)
+    out = np.empty((laid, laid, 3), np.float32)
     yy, xx = np.mgrid[0:tile, 0:tile] + 0.5
     edge = np.minimum(np.minimum(xx, tile - xx), np.minimum(yy, tile - yy))
-    face = np.clip((edge - 0.9) / 1.1, 0, 1)[..., None]
+    face = np.clip((edge - 0.55) / 0.9, 0, 1)[..., None]
     # The pressed edge catches the light on the north-west and falls into shade on the south-east.
-    light = np.clip(1 - np.minimum(xx, yy) / 2.6, 0, 1) * 0.1 - np.clip(1 - np.minimum(tile - xx, tile - yy) / 2.6, 0, 1) * 0.12
+    light = np.clip(1 - np.minimum(xx, yy) / 2.4, 0, 1) * 0.05 - np.clip(1 - np.minimum(tile - xx, tile - yy) / 2.4, 0, 1) * 0.06
     for row in range(SPAN * per_tile):
         for col in range(SPAN * per_tile):
             tx, ty = col // per_tile, row // per_tile
             is_aisle = ty % 8 in (7, 0) or tx % 8 in (7, 0)
             source = (clay if rng.random() < 0.6 else clay_two) if is_aisle else stone
             piece = clean_piece(source, tile, rng)
-            shade = 1 + rng.normal(0, 0.032)
-            hue = rng.normal(0, 0.01, 3)
-            grout = np.array([0.40, 0.34, 0.30] if is_aisle else [0.50, 0.47, 0.43])
+            shade = 1 + rng.normal(0, 0.017)
+            hue = rng.normal(0, 0.004, 3)
+            grout = np.array([0.44, 0.33, 0.275] if is_aisle else [0.565, 0.54, 0.495])
             body = piece * shade * (1 + hue) * (1 + light[..., None])
             out[row * tile : (row + 1) * tile, col * tile : (col + 1) * tile] = body * face + grout * (1 - face)
-    # Traffic wear: a slightly lighter, worn middle and dull patches, never a repeating blotch.
-    wear = 1 + 0.028 * cloud(side, 300, 7) + 0.02 * cloud(side, 90, 8)
-    return finish(out * wear[..., None])
+    picture = np.asarray(Image.fromarray((np.clip(out, 0, 1) * 255).astype(np.uint8)).resize((side, side), Image.LANCZOS)).astype(np.float32) / 255
+    # Traffic wear: dull patches where people walk, never a repeating blotch.
+    wear = 1 + 0.03 * cloud(side, 300, 7) + 0.018 * cloud(side, 90, 8)
+    return finish(picture * wear[..., None] + sheen(side))
+
+
+def sheen(side: int) -> np.ndarray:
+    """The soft shine of roof lights on polished tile: long blurred streaks that wrap round."""
+    yy, xx = np.mgrid[0:side, 0:side] / side * SPAN
+    glow = np.zeros((side, side), np.float32)
+    for cx, cy, wide, deep, power in ((3.6, 3.2, 2.4, 0.9, 1.0), (11.4, 4.4, 2.8, 1.0, 0.8), (7.2, 11.2, 2.6, 1.0, 0.9), (14.6, 12.4, 2.2, 0.8, 0.7)):
+        dx = np.abs(xx - cx)
+        dy = np.abs(yy - cy)
+        dx, dy = np.minimum(dx, SPAN - dx), np.minimum(dy, SPAN - dy)
+        glow += power * np.exp(-((dx / wide) ** 2) - (dy / deep) ** 2)
+    ripple = 0.8 + 0.2 * cloud(side, 40, 21)
+    return (glow * ripple * 0.085)[..., None] * np.array([1.0, 0.98, 0.93])
 
 
 def outdoor(px: int, build) -> Image.Image:
