@@ -47,7 +47,7 @@ GUESTS: tuple[Look, ...] = (
     Look("farid", 1, 0.5, MALAY, "young_asian_male", "short04", BLACK, (("male_casualsuit04", "#d9b13f"), RUNNERS), 0.5, 0.52, skin_tone=TAN),
     Look("grace", 0, 0.62, CHINESE, "middleage_asian_female", "ponytail01", BLACK, (("female_elegantsuit01", None), BALLET), 0.45, 0.5),
     Look("kai", 1, 0.55, CHINESE, "young_asian_male", "short02", BLACK, (("male_casualsuit05", None), DARK_SHOES), 0.48, 0.48),
-    Look("lakshmi", 0, 0.9, INDIAN, "old_african_female", "rehmanpolanski_hair_bun_brown", GREY, (("toigo_basic_tucked_t-shirt", "#3f7f78"), ("toigo_long_full_skirt", "#8a3f5c"), FLATS), 0.62, 0.32, skin_tone=BROWN),
+    Look("lakshmi", 0, 0.9, INDIAN, "old_african_female", "braid01", GREY, (("toigo_basic_tucked_t-shirt", "#3f7f78"), ("toigo_long_full_skirt", "#8a3f5c"), FLATS), 0.62, 0.32, skin_tone=BROWN),
     Look("sarah", 0, 0.5, EURASIAN, "young_caucasian_female", "ponytail01", BROWN_HAIR, (("joepal_crude_t-shirt_female", "#7fa8c9"), ("toigo_wool_pants", "#3d4654"), SNEAKERS), 0.45, 0.55, extras=(("backpack", "#46536b"),)),
     Look("tan", 1, 0.95, CHINESE, "old_asian_male", "short01", GREY, (("male_casualsuit06", "#f4f2ea"), LOAFERS), 0.42, 0.3),
     Look("mei", 0, 0.5, CHINESE, "young_asian_female", "bob02", SOFT_BLACK, (("toigo_halter_dress_midi", "#31577d"), BALLET), 0.4, 0.45),
@@ -70,7 +70,7 @@ def _cook(name: str, base: str, apron: str, cap: str | None, shirt: str) -> Look
         "makcik": (0, 0.78, MALAY, "middleage_asian_female", None, BLACK, 0.64, 0.38, TAN),
         "pakcik": (1, 0.78, MALAY, "middleage_asian_male", "short04", BLACK, 0.66, 0.46, TAN),
         "anna": (1, 0.7, INDIAN, "middleage_african_male", "short01", BLACK, 0.58, 0.55, BROWN),
-        "akka": (0, 0.66, INDIAN, "middleage_african_female", "rehmanpolanski_hair_bun_brown", BLACK, 0.6, 0.42, BROWN),
+        "akka": (0, 0.66, INDIAN, "middleage_african_female", "braid01", BLACK, 0.6, 0.42, BROWN),
         "ahgong": (1, 0.98, CHINESE, "old_asian_male", "short04", WHITE, 0.5, 0.34, None),
     }
     gender, age, race, skin, hair, colour, weight, height, tone = bodies[base]

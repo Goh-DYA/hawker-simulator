@@ -308,27 +308,7 @@ export function TutorialDialog({
         aria-labelledby="tutorial-title"
         tabIndex={-1}
       >
-        <div className="tutorial-art" aria-hidden="true">
-          <span className="art-fan" />
-          <div className="art-stall">
-            <span className="art-sign">Hawker Balance</span>
-            <span className="art-canopy" />
-            <span className="art-interior">
-              <i className="art-duck" />
-              <i className="art-duck" />
-              <i className="art-steam" />
-            </span>
-            <span className="art-counter" />
-          </div>
-          <span className="art-drain" />
-          <span className="art-table">
-            <i className="art-plate" />
-          </span>
-          <span className="art-stool red" />
-          <span className="art-stool green" />
-          <span className="art-stool blue" />
-          <span className="art-planter" />
-        </div>
+        <div className="tutorial-art" aria-hidden="true" />
         <div className="tutorial-copy">
           <span>{tutorialCopy.eyebrow}</span>
           <h2 id="tutorial-title">{tutorialCopy.title}</h2>

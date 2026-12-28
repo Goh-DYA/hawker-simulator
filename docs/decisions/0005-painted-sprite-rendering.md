@@ -1,7 +1,7 @@
 # ADR 0005: Painted Sprite Rendering
 
 Date: 2026-10-18
-Status: Accepted
+Status: Superseded in medium by [ADR 0011](0011-rendered-sprite-art.md); the painters remain as the fallback and the high-contrast view
 
 ## Context
 

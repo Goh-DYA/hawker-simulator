@@ -23,6 +23,7 @@ from concurrent.futures import ThreadPoolExecutor
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import cast
+import food
 import furniture
 import stalls
 import numpy as np
@@ -112,11 +113,23 @@ def read_sprites() -> dict[str, dict[str, tuple[Image.Image, float, float, float
         for found in pool.map(load, sorted(paths)):
             if found:
                 groups[found[0]][found[1]] = found[2]
+    for plain, name in plain_dishes().items():
+        for stage in range(3):
+            if f"dish/{name}.{stage}" in groups["dishes"]:
+                groups["dishes"][f"dish/{plain}.{stage}"] = groups["dishes"][f"dish/{name}.{stage}"]
     # A clock hand pointing east from its pivot; the renderer turns it to the time.
     hand = Image.new("RGBA", (176, 24))
     ImageDraw.Draw(hand).rounded_rectangle((2, 6, 173, 17), 5, "#1b1d1f")
     groups["props"]["prop/hand"] = (hand, -4.0, -1.5, 8.0)
     return groups
+
+
+def plain_dishes() -> dict[str, str]:
+    """Dishes modelled only as recipe variants, with the default variant (listed first) of each."""
+    first: dict[str, str] = {}
+    for name in food.DISHES:
+        first.setdefault(name.split("~")[0], name)
+    return {plain: name for plain, name in first.items() if plain != name}
 
 
 def soft_shadows(image: Image.Image) -> Image.Image:
@@ -267,6 +280,11 @@ def main() -> None:
     for path in glob.glob(os.path.join(OUT, "dish", "*.0.png")):
         name = os.path.basename(path)[: -len(".0.png")]
         thumbnail(f"dish/{name}.0", 224, thumb_dir, "dish." + name.replace("~", "--"))
+    for plain, name in plain_dishes().items():
+        thumbnail(f"dish/{name}.0", 224, thumb_dir, f"dish.{plain}")
+    cover = os.path.join(OUT, "cover", "welcome.png")
+    if os.path.exists(cover):
+        Image.open(cover).convert("RGB").save(os.path.join(PUBLIC, "welcome.webp"), "WEBP", quality=82, method=6)
     with open(os.path.join(PUBLIC, "atlas.json"), "w", encoding="utf-8") as handle:
         json.dump(manifest, handle, separators=(",", ":"))
     total = sum(os.path.getsize(p) for p in glob.glob(os.path.join(PUBLIC, "**", "*"), recursive=True) if os.path.isfile(p))
