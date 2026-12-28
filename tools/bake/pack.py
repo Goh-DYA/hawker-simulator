@@ -13,6 +13,7 @@ import argparse
 import glob
 import hashlib
 import json
+import math
 import os
 import shutil
 import sys
@@ -24,7 +25,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import cast
 import furniture
 import stalls
-from PIL import Image
+import numpy as np
+from PIL import Image, ImageDraw
 
 CACHE = os.environ.get("BAKE_CACHE", "scratch/bake-cache")
 OUT = os.path.join(CACHE, "out")
@@ -51,6 +53,23 @@ def group_of(kind: str, name: str) -> str:
     return "over" if item and item.band == "over" else "furniture"
 
 
+def spin_blur(image: Image.Image, x: float, y: float, ratio: float, lift: float) -> tuple[Image.Image, float, float]:
+    """Smear fan blades about their hub, as an eye or a camera sees a turning fan."""
+    reach = math.ceil(max(-x, x + image.width / ratio, -lift - y, y + image.height / ratio + lift) * ratio) + 4
+    square = Image.new("RGBA", (reach * 2, reach * 2))
+    square.paste(image, (round(reach + x * ratio), round(reach + (y + lift) * ratio)))
+    bright = square.convert("RGBa")
+    total = np.zeros((reach * 2, reach * 2, 4), np.float32)
+    turns = np.linspace(-15, 15, 31)
+    for turn in turns:
+        total += np.asarray(bright.rotate(float(turn), Image.BICUBIC)).astype(np.float32)
+    total /= len(turns)
+    # Lift the thin smear a little, or the fan would vanish over a pale floor.
+    total *= np.minimum(1.35, 255 / np.maximum(total[..., 3:4], 1))
+    smeared = Image.fromarray(np.clip(total, 0, 255).astype(np.uint8), "RGBa").convert("RGBA")
+    return smeared, -reach / ratio, -lift - reach / ratio
+
+
 def read_sprites() -> dict[str, dict[str, tuple[Image.Image, float, float, float]]]:
     """Every baked sprite by group, trimmed, as (image, x, y, ratio) in world pixels."""
     groups: dict[str, dict] = defaultdict(dict)
@@ -75,9 +94,15 @@ def read_sprites() -> dict[str, dict[str, tuple[Image.Image, float, float, float
         # Alpha below this is path-tracing dust, which would only cost bytes.
         alpha = image.getchannel("A").point(lambda a: 0 if a < 4 else a)
         image.putalpha(alpha)
+        if kind in ("placeable", "stall", "hall", "prop", "dish"):
+            image = soft_shadows(image)
+            alpha = image.getchannel("A")
         if name.startswith("tree"):
             # The crowns stand in full sun, outside the roof the sprites are lit under.
             image = Image.merge("RGBA", (*(band.point(lambda v, g=gain: min(255, round(255 * (v / 255) ** 0.8 * g))) for band, gain in zip(image.split()[:3], (1.06, 1.04, 0.9))), alpha))
+        if name.endswith(".blades"):
+            image, x, y = spin_blur(image, x, y, ratio, furniture.HANG * 0.7 * TILE)
+            alpha = image.getchannel("A")
         box = alpha.getbbox()
         if not box:
             return None
@@ -87,7 +112,21 @@ def read_sprites() -> dict[str, dict[str, tuple[Image.Image, float, float, float
         for found in pool.map(load, sorted(paths)):
             if found:
                 groups[found[0]][found[1]] = found[2]
+    # A clock hand pointing east from its pivot; the renderer turns it to the time.
+    hand = Image.new("RGBA", (176, 24))
+    ImageDraw.Draw(hand).rounded_rectangle((2, 6, 173, 17), 5, "#1b1d1f")
+    groups["props"]["prop/hand"] = (hand, -4.0, -1.5, 8.0)
     return groups
+
+
+def soft_shadows(image: Image.Image) -> Image.Image:
+    """Let the faintest part of a cast shadow run out to nothing, so its cell never shows as a box."""
+    data = np.asarray(image).copy()
+    alpha = data[..., 3].astype(np.float32) / 255
+    is_shade = (data[..., :3].max(axis=2) < 40) & (alpha < 0.6)
+    t = np.clip((alpha - 0.012) / 0.13, 0, 1)
+    data[..., 3] = np.where(is_shade, alpha * t * t * (3 - 2 * t) * 255, data[..., 3]).astype(np.uint8)
+    return Image.fromarray(data)
 
 
 def rounded_page(page: Image.Image, used: list[int]) -> Image.Image:
@@ -173,6 +212,9 @@ def facts() -> dict:
             entry["top"] = [shape, round(half_w * TILE, 1), round(half_d * TILE, 1), round(height * 0.7 * TILE, 1)]
         if item.seat is not None:
             entry["seat"] = round(item.seat * 0.7 * TILE, 1)
+        if name == "feature-centre-clock":
+            y, z = furniture.CLOCK_AT
+            entry["clock"] = [round((y + z * 0.7) * TILE, 1), round(0.45 * TILE, 1)]
         if item.spinner:
             entry["hub"] = round(item.spinner_at[2] * 0.7 * TILE, 1)
         if item.light:
@@ -191,7 +233,7 @@ def facts() -> dict:
     for path in glob.glob(os.path.join(OUT, "person", "*", "tray.json")):
         with open(path, encoding="utf-8") as handle:
             meta = json.load(handle)
-        trays[os.path.basename(os.path.dirname(path))] = [round(-meta["y"] * TILE, 1), round(meta["z"] * 0.7 * TILE, 1)]
+        trays[os.path.basename(os.path.dirname(path))] = [round(-meta["y"] * TILE, 1), round(meta["z"] * 0.7 * TILE, 1), round(meta.get("cycle", 0.82), 3)]
     return {"placeables": items, "stalls": kitchens, "trays": trays, "guests": baked(cast.GUESTS), "crew": baked(cast.CREW)}
 
 

@@ -16,6 +16,7 @@ import {
   getUtilityInfluence,
   mealConsumptionFraction,
   type PlacedObject,
+  operatingMinuteOfDay,
 } from "@/src/game/core";
 
 import { has_backrest } from "../../art/furniture/seats";
@@ -40,14 +41,14 @@ import {
   depth_for,
   renderedCustomerPosition,
 } from "../geometry";
-import type { LabelPool } from "../labels";
+import { RENDERED_LABEL_INK, RENDERED_LABEL_WARNING, type LabelPool } from "../labels";
 import { SlotMap } from "../sprites";
 import { displayDishIdsForStall, stallServiceVisualState } from "../stall";
 import { STANDARD_PIXEL_RATIO, type TextureStudio } from "../textures";
 import { nearest_table_meal_anchor, type WorldSceneSurface } from "../world";
 import { bare_name, dish_key, guest_name, person_key, placeable_key, stall_key } from "./keys";
 import type { ArtLibrary, ArtSprite } from "./library";
-import { MotionTracks } from "./motion";
+import { MotionTracks, walk_frame } from "./motion";
 import { plan_surround, SURROUND_TILES, type SurroundPlan } from "./surround";
 
 /** Depth steps between the layers of one stall, all below anything standing south of it. */
@@ -57,9 +58,9 @@ const DEPTH_LIT = DEPTH_TINT + 1;
 /** The warm colour of lamplight on the floor. */
 const LAMP_TINT = 0xffd08a;
 /** Turns a ceiling fan makes per simulated second. */
-const FAN_TURNS_PER_SECOND = 0.9;
+const FAN_TURNS_PER_SECOND = 1.7;
 /** Turns a giant ceiling fan makes per simulated second. */
-const GIANT_FAN_TURNS_PER_SECOND = 0.45;
+const GIANT_FAN_TURNS_PER_SECOND = 0.7;
 /** Drawings a small fan or a water jet shows per simulated second. */
 const MOTION_FRAMES_PER_SECOND = 9;
 /** Simulation steps per second. */
@@ -73,8 +74,26 @@ const SALE_STEPS = 12;
 /** Height of a status bubble above the feet, in world pixels. */
 const BUBBLE_LIFT = 86;
 /** Eating drawings over one mouthful, and how many steps each is held. */
-const MOUTHFUL = [0, 0, 0, 1, 2, 2, 1, 0, 0] as const;
-const MOUTHFUL_STEPS = 3;
+const MOUTHFUL = [0, 0, 0, 0, 0, 1, 2, 3, 3, 3, 2, 1, 0, 0, 0, 0] as const;
+const MOUTHFUL_STEPS = 2;
+
+/**
+ * Status bubbles that say what the picture cannot. Walking, standing in line, eating and leaving
+ * show in the figure itself, so those bubbles appear only over the selected guest.
+ */
+const TELLING_INDICATORS: ReadonlySet<string> = new Set([
+  "question",
+  "order",
+  "clock",
+  "seat",
+  "return",
+]);
+
+/** How far upright surfaces are squashed on screen; the camera looks down at the hall. */
+const FACE_SQUASH = 0.7;
+
+/** Floor shadows of people: over the floor markings, under everything that stands. */
+const DEPTH_SHADES = DEPTH_LIGHT_POOLS + 0.7;
 
 /** Someone in the picture this step, drawn again on every display frame. */
 interface Figure {
@@ -86,7 +105,7 @@ interface Figure {
   readonly seed: number;
   /** Food on the tray in their hands, or a used tray for the cleaning crew. */
   readonly carried?: string;
-  readonly bubble?: EffectKind;
+  readonly bubble?: EffectKind | undefined;
 }
 
 /** A plume of steam. */
@@ -118,6 +137,8 @@ export class BakedWorldView {
   private readonly objects: SlotMap;
   private readonly moving: SlotMap;
   private readonly tint: Phaser.GameObjects.Graphics;
+  /** The ring under the selected guest, redrawn with their motion. */
+  private readonly ring: Phaser.GameObjects.Graphics;
   private readonly tracks = new MotionTracks();
   private readonly crew = new CrewMotion();
   private readonly facings = new Map<string, Facing>();
@@ -130,6 +151,7 @@ export class BakedWorldView {
   private sales: { id: string; x: number; y: number; tick: number; amount: number }[] = [];
   private last_tick = -1;
   private is_reduced = false;
+  private selected_id: string | undefined;
 
   /**
    * @param scene - The scene's image and graphics factories.
@@ -149,6 +171,8 @@ export class BakedWorldView {
     this.tint = scene.add.graphics();
     this.tint.setDepth(DEPTH_TINT);
     this.tint.setBlendMode("MULTIPLY");
+    this.ring = scene.add.graphics();
+    this.ring.setDepth(DEPTH_LIGHT_POOLS + 0.6);
   }
 
   /**
@@ -160,6 +184,7 @@ export class BakedWorldView {
   sync(context: RenderContext): void {
     this.studio.set_pixel_ratio(STANDARD_PIXEL_RATIO);
     this.is_reduced = context.frame.isReducedMotion;
+    this.selected_id = context.selectedCustomerId;
     this.figures = [];
     this.plumes = [];
     this.spinners = [];
@@ -205,6 +230,7 @@ export class BakedWorldView {
     }
     this.draw_steam(clock);
     this.moving.sweep();
+    this.draw_ring(this.is_reduced ? 1 : fraction);
   }
 
   /** Destroys every sprite and releases the painted effect textures. */
@@ -213,6 +239,7 @@ export class BakedWorldView {
     this.objects.destroy();
     this.moving.destroy();
     this.tint.destroy();
+    this.ring.destroy();
     this.studio.release_all();
   }
 
@@ -344,7 +371,18 @@ export class BakedWorldView {
           visual.category === "seat" && object.rotation === 180 && has_backrest(recipe);
         const sort =
           facts.band === "north" ? bounds.minY + 2 : bounds.maxY + (is_back_near ? 0.75 : 0);
-        this.draw(this.objects, object.id, `${key}${suffix}`, x, y, depth_for(DEPTH_WORLD, sort));
+        const depth = depth_for(DEPTH_WORLD, sort);
+        this.draw(this.objects, object.id, `${key}${suffix}`, x, y, depth);
+        if (facts.clock && object.rotation === 0) {
+          this.draw_hands(
+            object.id,
+            x,
+            y - facts.clock[0],
+            facts.clock[1],
+            depth,
+            snapshot.elapsedMs,
+          );
+        }
       }
       if (facts.light)
         this.draw_pool(
@@ -356,6 +394,41 @@ export class BakedWorldView {
             lamps *
             lamp_pulse(snapshot.tick, stableVisualHash(object.id) % 97, this.is_reduced),
         );
+    }
+  }
+
+  /** Turns a clock's hands to the time of day in the hall. */
+  private draw_hands(
+    id: string,
+    x: number,
+    y: number,
+    radius: number,
+    depth: number,
+    elapsed_ms: number,
+  ): void {
+    const hand = this.art.sprite("prop/hand");
+    if (!hand) return;
+    const minute = operatingMinuteOfDay(elapsed_ms);
+    const hands = [
+      { name: "hour", turn: minute / 720, length: 0.5 },
+      { name: "minute", turn: minute / 60, length: 0.78 },
+    ];
+    for (const { name, turn, length } of hands) {
+      const way = turn * Math.PI * 2 - Math.PI / 2;
+      // The face stands upright, so everything on it is squashed to the scene's height scale.
+      const dx = Math.cos(way);
+      const dy = Math.sin(way) * FACE_SQUASH;
+      this.objects.draw(`${id}:${name}`, {
+        key: hand.key,
+        frame: hand.frame,
+        x,
+        y,
+        originX: -hand.x / hand.width,
+        originY: 0.5,
+        scale: ((radius * length * Math.hypot(dx, dy)) / (hand.width + hand.x)) * hand.scale,
+        angle: (Math.atan2(dy, dx) * 180) / Math.PI,
+        depth: depth + LAYER_STEP,
+      });
     }
   }
 
@@ -449,6 +522,7 @@ export class BakedWorldView {
         x + vendor_x,
         y + vendor_y,
         base - LAYER_STEP * 3,
+        base - LAYER_STEP * 3.5,
       );
       const dish_ids = displayDishIdsForStall(
         stall,
@@ -501,11 +575,18 @@ export class BakedWorldView {
     const queue = snapshot.queues[object.id] ?? [];
     if (queue.length > 0) {
       const capacity = catalog.placeables[object.definitionId]?.stall?.queueCapacity ?? 7;
+      // A tag on the floor by the counter's corner, clear of the line and of the menu board.
+      const [label_x, label_y] = {
+        0: [bounds.minX + 28, bounds.maxY + 10],
+        90: [bounds.minX - 28, bounds.maxY - 12],
+        180: [bounds.maxX - 28, bounds.minY - 10],
+        270: [bounds.maxX + 28, bounds.maxY - 12],
+      }[object.rotation];
       this.labels.place(
-        bounds.centreX,
-        bounds.maxY + (object.rotation === 180 ? 12 : -4),
-        `${queue.length} ${queue.length === 1 ? "guest" : "guests"}`,
-        queue.length >= capacity ? "#9a3e31" : "#17352e",
+        label_x ?? bounds.centreX,
+        label_y ?? bounds.maxY,
+        queue.length >= capacity ? `${queue.length} in line · full` : `${queue.length} in line`,
+        queue.length >= capacity ? RENDERED_LABEL_WARNING : RENDERED_LABEL_INK,
       );
     }
   }
@@ -609,7 +690,10 @@ export class BakedWorldView {
               : resting,
         seed,
         carried,
-        bubble: `indicator-${indicator}` as EffectKind,
+        bubble:
+          TELLING_INDICATORS.has(indicator) || customer.id === context.selectedCustomerId
+            ? (`indicator-${indicator}` as EffectKind)
+            : undefined,
       });
     }
     for (const id of [...this.facings.keys()]) if (!present.has(id)) this.facings.delete(id);
@@ -717,7 +801,7 @@ export class BakedWorldView {
         sale.x,
         sale.y - BUBBLE_LIFT - (this.is_reduced ? 8 : age * 18),
         `+$${sale.amount}`,
-        "#1f6b3a",
+        "#b9f0c4",
       );
     }
   }
@@ -740,7 +824,11 @@ export class BakedWorldView {
     );
   }
 
-  /** Draws a person; a west view that was not rendered is the east one mirrored. */
+  /**
+   * Draws a person over their floor shadow; a west view that was not rendered is the east one
+   * mirrored. The shadow is a sprite of its own, so it always falls the same way and never
+   * darkens whoever stands beside them.
+   */
   private draw_person(
     slots: SlotMap,
     id: string,
@@ -750,8 +838,10 @@ export class BakedWorldView {
     x: number,
     y: number,
     depth: number,
+    shade_depth = DEPTH_SHADES,
   ): void {
     const key = person_key(person, facing, pose);
+    this.draw(slots, `${id}:shade`, person_key("shade", facing, pose), x, y, shade_depth);
     if (facing === "west" && !this.art.has(key)) {
       this.draw(slots, id, person_key(person, "east", pose), x, y, depth, { is_flipped: true });
       return;
@@ -771,7 +861,7 @@ export class BakedWorldView {
         ? figure.carried
           ? "carry"
           : "stand"
-        : `${figure.pose}${at.walk_frame}`;
+        : `${figure.pose}${walk_frame(at.covered, this.art.manifest.trays[figure.person]?.[2])}`;
     } else if (figure.pose === "wipe") {
       pose = `wipe${this.is_reduced ? 0 : Math.floor(clock / 2.5) % 4}`;
     } else if (figure.pose === "eat") {
@@ -810,6 +900,20 @@ export class BakedWorldView {
         depth: DEPTH_INDICATORS,
       });
     }
+  }
+
+  private draw_ring(fraction: number): void {
+    this.ring.clear();
+    const at = this.selected_id ? this.tracks.sample(this.selected_id, fraction) : undefined;
+    if (!at) return;
+    const x = (at.x + 0.5) * TILE_SIZE;
+    const y = (at.y + 0.5) * TILE_SIZE;
+    this.ring.fillStyle(0x2d78d4, 0.22);
+    this.ring.fillCircle(x, y, 20);
+    this.ring.lineStyle(3, 0x2d78d4, 1);
+    this.ring.strokeCircle(x, y, 20);
+    this.ring.lineStyle(1.5, 0xfff7e5, 0.9);
+    this.ring.strokeCircle(x, y, 17.5);
   }
 
   private draw_steam(clock: number): void {

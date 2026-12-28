@@ -109,21 +109,26 @@ def strap_clump(x, y, z, height, count, material, seed, width=0.045, spread=0.5)
         blade([(x, y, z), (x + c * lean * height * 0.4, y + s * lean * height * 0.4, z + tall * 0.65), (x + c * lean * height * 0.85, y + s * lean * height * 0.85, z + tall * 0.95), (x + c * lean * height * 1.25, y + s * lean * height * 1.25, z + tall * 0.75)], width * rng.uniform(0.85, 1.1), material, 0.45, 9)
 
 
-def banana(x, y, z, height, seed=1, count=8):
-    """A banana plant with wide, slightly torn leaves."""
+def banana(x, y, z, height, seed=1, count=10):
+    """A banana plant: long paddles that arch out of one stem and hang at their tips."""
     rng = random.Random(seed)
     stem = mat("#8fa04a", rough=0.5, vary=0.35, vary_scale=8, second="#6a5a2e")
-    tube([(x, y, z), (x + 0.02, y, z + height * 0.28), (x, y, z + height * 0.46)], 0.05, stem, taper=[1.2, 1.0, 0.7])
+    tube([(x, y, z), (x + 0.02, y, z + height * 0.28), (x, y, z + height * 0.46)], 0.055, stem, taper=[1.2, 1.0, 0.7])
     for k in range(count):
-        a = k * 2.4 + rng.uniform(-0.3, 0.3)
+        a = k * 2.4 + rng.uniform(-0.25, 0.25)
         c, s = math.cos(a), math.sin(a)
-        reach = height * rng.uniform(0.38, 0.55)
-        tone = leaf_mat("#4f9a32", "#86bb4a", 0.32) if k % 3 else leaf_mat("#6fb040", "#a5cf5c", 0.32)
-        base = (x, y, z + height * 0.44)
-        lift = height * rng.uniform(0.3, 0.5)
-        line = [base, (x + c * reach * 0.25, y + s * reach * 0.25, base[2] + lift * 0.62), (x + c * reach * 0.65, y + s * reach * 0.65, base[2] + lift), (x + c * reach, y + s * reach, base[2] + lift * 0.62)]
-        blade(line, height * 0.2, tone, 0.22, 16)
-        tube(line, 0.007, mat("#b4c66a", rough=0.5))
+        youth = k / count
+        reach = height * rng.uniform(0.5, 0.62) * (1.05 - 0.35 * youth)
+        lift = height * (0.26 + 0.34 * youth)
+        tone = leaf_mat(*(("#3c7f2b", "#79ae45"), ("#4c9134", "#8bbd50"), ("#356f2a", "#6a9d40"))[k % 3], 0.34)
+        base = Vector((x, y, z + height * 0.44))  # noqa: F405
+
+        def at(out, up, base=base, c=c, s=s, reach=reach, lift=lift):
+            return (base.x + c * reach * out, base.y + s * reach * out, base.z + lift * up)
+
+        # A bare stalk first, then the paddle; its two halves fold up a little along the midrib.
+        tube([tuple(base), at(0.12, 0.45), at(0.26, 0.78), at(0.6, 1.0), at(0.96, 0.62)], 0.009, mat("#b9cc74", rough=0.5), taper=[1.8, 1.5, 1.1, 0.7, 0.3])
+        blade([at(0.2, 0.68), at(0.42, 0.95), at(0.72, 0.95), at(1.0, 0.5)], height * 0.17, tone, 0.2, 18)
 
 
 def flower(x, y, z, size, petals, centre, count=5, tilt=(0.0, 0.0), turn=0.0, cup=0.35):
@@ -383,11 +388,18 @@ def bougainvillea_arch():
 
 
 def water_feature(phase):
-    """A tiled basin with a spill bowl; ``phase`` (0-1) moves the ripples through one loop."""
-    slab(-0.92, 0.92, -0.92, 0.92, 0, 0.32, tiles("#2f7f86", "#cfd8d2", 0.077, "#226a74"), 0.006)
-    for x0, x1, y0, y1 in ((-0.95, 0.95, 0.8, 0.95), (-0.95, 0.95, -0.95, -0.8), (-0.95, -0.8, -0.8, 0.8), (0.8, 0.95, -0.8, 0.8)):
-        slab(x0, x1, y0, y1, 0.32, 0.39, mat("#d8cfba", rough=0.55, vary=0.06, bump=0.15), 0.014)
-    steps = 110
+    """A tiled pool round a granite sphere that water wells out of; ``phase`` (0-1) is one loop."""
+    turn = phase * 2 * math.pi
+    slab(-0.93, 0.93, -0.93, 0.93, 0, 0.12, tiles("#3f8a8c", "#c9d6d0", 0.12, "#2f7479"), 0.004)
+    for x0, x1, y0, y1 in ((-0.93, 0.93, 0.8, 0.93), (-0.93, 0.93, -0.93, -0.8), (-0.93, -0.8, -0.8, 0.8), (0.8, 0.93, -0.8, 0.8)):
+        slab(x0, x1, y0, y1, 0.12, 0.34, tiles("#2f7479", "#c9d6d0", 0.077, "#28666c"), 0)
+    coping = mat("#cfc6b3", rough=0.6, vary=0.1, bump=0.25)
+    for x0, x1, y0, y1 in ((-0.96, 0.96, 0.78, 0.96), (-0.96, 0.96, -0.96, -0.78), (-0.96, -0.78, -0.775, 0.775), (0.78, 0.96, -0.775, 0.775)):
+        slab(x0, x1, y0, y1, 0.34, 0.4, coping, 0.012)
+    rng = random.Random(4)
+    # Crossing wavelets of whole cycles per loop, so the last frame runs into the first.
+    waves = [(rng.uniform(0, 6.28), rng.uniform(9, 24), rng.choice((-2, -1, 1, 2)), rng.uniform(0, 6.28)) for _ in range(9)]
+    steps = 130
     bm = bmesh.new()  # noqa: F405
     grid = []
     for i in range(steps + 1):
@@ -395,35 +407,44 @@ def water_feature(phase):
         for j in range(steps + 1):
             x, y = -0.8 + 1.6 * i / steps, -0.8 + 1.6 * j / steps
             r = math.hypot(x, y)
-            ring = math.sin((r * 5.0 - phase) * 2 * math.pi) * 0.006 * math.exp(-max(0, r - 0.3) * 2.2)
-            chop = 0.0022 * math.sin(x * 21 + phase * 2 * math.pi) * math.sin(y * 17 - phase * 2 * math.pi)
-            row.append(bm.verts.new((x, y, 0.335 + ring + chop)))
+            swell = 0.0042 * math.sin((r * 7.0 - 2 * phase) * 2 * math.pi) * math.exp(-max(0.0, r - 0.3) * 3.2)
+            chop = sum(math.sin((x * math.cos(way) + y * math.sin(way)) * size + beat * turn + shift) / size for way, size, beat, shift in waves) * 0.0075
+            row.append(bm.verts.new((x, y, 0.29 + swell + chop)))
         grid.append(row)
     for a, b in zip(grid, grid[1:]):
         for j in range(steps):
-            bm.faces.new((a[j], b[j], b[j + 1], a[j + 1]))
-    from_bmesh(bm, mat("#2d6f74", rough=0.02, coat=1.0, alpha=0.78))
-    stone = mat("#b9ae98", rough=0.5, vary=0.12, bump=0.2)
-    lathe([(0, 0.3), (0.1, 0.3), (0.07, 0.42), (0.07, 0.62), (0.16, 0.68), (0.32, 0.76), (0.34, 0.8), (0.3, 0.8), (0.2, 0.75), (0, 0.74)], stone)
-    cylinder((0, 0, 0.765), 0.29, 0.02, mat("#7fb6ba", rough=0.02, coat=1, alpha=0.8))
-    water = mat("#e8f6f7", rough=0.05, alpha=0.5, coat=1)
-    ball((0, 0, 0.8), (0.05, 0.05, 0.05 + 0.012 * math.sin(phase * 2 * math.pi)), water)
-    for k in range(26):
-        a = k * 2 * math.pi / 26
-        wob = 0.012 * math.sin(phase * 2 * math.pi + k * 1.9)
-        tube([(0.325 * math.cos(a), 0.325 * math.sin(a), 0.8), (0.37 * math.cos(a), 0.37 * math.sin(a), 0.72), ((0.39 + wob) * math.cos(a), (0.39 + wob) * math.sin(a), 0.5), ((0.395 + wob) * math.cos(a), (0.395 + wob) * math.sin(a), 0.34)], 0.012 + 0.005 * math.sin(k * 2.7 + phase * 2 * math.pi), water)
-    rng = random.Random(4)
-    for k in range(30):
-        a = rng.uniform(0, 6.28)
-        r = 0.4 + rng.uniform(-0.03, 0.05)
-        ball((r * math.cos(a), r * math.sin(a), 0.345 + 0.02 * ((rng.random() + phase) % 1)), rng.uniform(0.006, 0.014), mat("#f6fbfb", rough=0.3), 1)
-    for x, y, s in ((-0.58, 0.55, 1), (0.6, 0.5, 0.85), (-0.6, -0.52, 0.8), (0.55, -0.6, 0.9)):
-        for k in range(4):
-            a = k * 1.7 + x * 5
-            pad = prism([(0.08 * s * math.cos(t), 0.08 * s * math.sin(t)) for t in [0.3 + q * 5.7 / 16 for q in range(17)]] + [(0, 0)], 0, 0.004, leaf_mat("#4f8f3c", "#7fb35a"), 0)
-            pad.location = (x + 0.1 * s * math.cos(a), y + 0.1 * s * math.sin(a), 0.345)
-            pad.rotation_euler.z = a
-        flower(x, y, 0.35, 0.06 * s, mat("#f2a9c4", rough=0.5, sss=0.3), mat("#f3c33a", rough=0.6), 11, cup=0.8)
+            face = bm.faces.new((a[j], b[j], b[j + 1], a[j + 1]))
+            face.smooth = True
+    from_bmesh(bm, mat("#1f6a70", rough=0.03, coat=1.0, alpha=0.42))
+    cylinder((0, 0, 0.12), 0.2, 0.16, mat("#6f6c66", rough=0.4, vary=0.2, bump=0.2))
+    group(lambda: ball((0, 0, 0), 0.33, scanned("granite_tile", 0.8, tint="#6d6a66", tint_amount=0.45, rough_shift=-0.35, bump=0.0, value=0.9), 5), (0, 0, 0.5))
+    # The film of water running down the stone: a skin whose thickness ripples as it slides.
+    film = bmesh.new()  # noqa: F405
+    bmesh.ops.create_uvsphere(film, u_segments=96, v_segments=64, radius=1)  # noqa: F405
+    for vert in film.verts:
+        way, down = math.atan2(vert.co.y, vert.co.x), math.acos(max(-1, min(1, vert.co.z)))
+        ripple = math.sin(down * 17 - turn * 2 + 1.3 * math.sin(way * 3)) + 0.7 * math.sin(way * 11 + down * 5 - turn)
+        vert.co *= 0.337 + 0.0028 * ripple * min(1, down * 1.5)
+    for face in film.faces:
+        face.smooth = True
+    skin = from_bmesh(film, mat("#dceef0", rough=0.02, coat=1.0, alpha=0.2))
+    skin.location = (0, 0, 0.5)
+    water = mat("#e9f5f6", rough=0.04, coat=1.0, alpha=0.5)
+    ball((0, 0, 0.835), (0.085, 0.085, 0.022 + 0.005 * math.sin(turn)), water, 3)
+    foam = mat("#f4fafa", rough=0.35, alpha=0.75)
+    for k in range(120):
+        way = rng.uniform(0, 6.28)
+        # Bubbles drift out from the stone and burst within the loop.
+        age = (rng.random() + phase) % 1
+        r = 0.27 + 0.1 * age + rng.uniform(-0.015, 0.02)
+        size = rng.uniform(0.004, 0.011) * (1 - age * 0.8)
+        ball((r * math.cos(way), r * math.sin(way), 0.294), (size, size, size * 0.6), foam, 1)
+    for x, y, s, a in ((0.56, 0.6, 1.0, 0.4), (0.42, 0.68, 0.7, 2.1), (0.68, 0.44, 0.75, 4.0), (-0.62, -0.5, 0.9, 1.2), (-0.5, -0.66, 0.6, 5.2)):
+        bob = 0.008 * math.sin(turn + a)
+        pad = prism([(0.1 * s * math.cos(t), 0.1 * s * math.sin(t)) for t in [0.3 + q * 5.7 / 22 for q in range(23)]] + [(0, 0)], 0, 0.004, leaf_mat("#3f7a35", "#79a852"), 0)
+        pad.location = (x + bob, y, 0.302)
+        pad.rotation_euler.z = a
+    flower(0.5, 0.57, 0.31, 0.065, mat("#f2b6cb", rough=0.5, sss=0.3), mat("#f3c33a", rough=0.6), 11, cup=0.8)
 
 
 PLACEABLES = (

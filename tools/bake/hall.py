@@ -244,10 +244,10 @@ for _i in range(4):
 @piece("lamp")
 def lamp():
     """A plain galvanised lamp post with a flat LED head."""
-    grey = mat("#8f9698", rough=0.45, metal=0.7)
+    grey = mat("#5d6668", rough=0.5, metal=0.3)
     cylinder((0, 0, 0), 0.09, 0.05, mat("#a39d91", rough=0.8), sides=24)
-    cylinder((0, 0, 0.05), 0.045, 0.5, grey, sides=20)
-    cylinder((0, 0, 0.5), 0.03, 2.5, grey, sides=20)
+    cylinder((0, 0, 0.05), 0.06, 0.5, grey, sides=20)
+    cylinder((0, 0, 0.5), 0.042, 2.5, grey, sides=20)
     tube([(0, 0, 2.98), (0.12, 0, 3.08), (0.42, 0, 3.12)], 0.022, grey)
     slab(0.3, 0.78, -0.09, 0.09, 3.08, 3.13, mat("#6f7678", rough=0.4, metal=0.6), 0.02)
 

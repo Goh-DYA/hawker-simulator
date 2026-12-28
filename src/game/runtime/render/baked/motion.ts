@@ -7,10 +7,10 @@
  * floor at any speed instead of sliding over it.
  */
 
-/** Ground covered by one full walking cycle (two steps), in tiles. */
-export const WALK_CYCLE_TILES = 1.34;
+/** Ground covered by one full walking cycle (two steps) of an average person, in tiles. */
+export const WALK_CYCLE_TILES = 0.82;
 /** Drawings in a walking cycle. */
-export const WALK_FRAMES = 8;
+export const WALK_FRAMES = 12;
 /** How far to the left of their path people keep, so those walking opposite ways pass clear. */
 const KEEP_LEFT_TILES = 0.17;
 /** Share of the way to their new side a walker moves each step. */
@@ -26,8 +26,19 @@ export interface FloorPoint {
 
 /** Where to draw someone in this display frame. */
 export interface MotionSample extends FloorPoint {
-  /** Index of the walking drawing. */
-  readonly walk_frame: number;
+  /** Ground walked so far, in tiles, which {@link walk_frame} turns into a drawing. */
+  readonly covered: number;
+}
+
+/**
+ * Chooses the walking drawing for the ground walked, so a planted foot stays where it landed.
+ *
+ * @param covered - Ground walked, in tiles.
+ * @param cycle - Ground one full cycle of this person covers, in tiles.
+ * @returns The drawing's index.
+ */
+export function walk_frame(covered: number, cycle: number = WALK_CYCLE_TILES): number {
+  return Math.floor((covered / cycle) * WALK_FRAMES) % WALK_FRAMES;
 }
 
 interface Track {
@@ -107,7 +118,7 @@ export class MotionTracks {
    *
    * @param id - The person.
    * @param fraction - How far the display is between the last two steps, from 0 to 1.
-   * @returns The position and walking frame, or undefined for a stranger.
+   * @returns The position and the ground walked, or undefined for a stranger.
    */
   sample(id: string, fraction: number): MotionSample | undefined {
     const track = this.tracks.get(id);
@@ -117,7 +128,7 @@ export class MotionTracks {
     return {
       x: track.from.x + (track.to.x - track.from.x) * t,
       y: track.from.y + (track.to.y - track.from.y) * t,
-      walk_frame: Math.floor((covered / WALK_CYCLE_TILES) * WALK_FRAMES) % WALK_FRAMES,
+      covered,
     };
   }
 }

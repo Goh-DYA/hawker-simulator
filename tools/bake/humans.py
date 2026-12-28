@@ -445,30 +445,41 @@ def relaxed() -> Pose:
         pose[f"lowerarm01.{side}"] = (4, 0, s * -2)
         for finger in range(2, 6):
             for joint in range(1, 4):
-                pose[f"finger{finger}-{joint}.{side}"] = (0, s * 12, 0)
+                pose[f"finger{finger}-{joint}.{side}"] = (0, s * 19, 0)
     return pose
 
 
 # Hip flexion (forward positive), knee flexion and ankle over one walking cycle, heel strike first.
-HIP = (24, 17, 7, -4, -13, -6, 12, 24)
-KNEE = (6, 14, 9, 6, 16, 46, 56, 26)
-ANKLE = (-4, 6, 2, -4, -12, 14, 4, -4)
-WALK_FRAMES = 8
+HIP = (19, 14, 6, -3, -10, -2, 11, 19)
+KNEE = (4, 12, 8, 5, 13, 40, 46, 20)
+ANKLE = (-3, 5, 2, -3, -10, 12, 4, -3)
+WALK_FRAMES = 12
+
+
+def _through(table: tuple[float, ...], phase: float) -> float:
+    """Read a looping table of angles at a phase (0-1) along a smooth curve through its entries."""
+    at = phase % 1 * len(table)
+    k, t = int(at), at % 1
+    p0, p1, p2, p3 = (table[(k + d) % len(table)] for d in (-1, 0, 1, 2))
+    return p1 + 0.5 * t * (p2 - p0 + t * (2 * p0 - 5 * p1 + 4 * p2 - p3 + t * (3 * (p1 - p2) + p3 - p0)))
 
 
 def walk(frame: int) -> Pose:
     """One of the evenly spaced frames of a walking cycle; frame 0 is the left heel strike."""
     pose = relaxed()
-    for side, s, shift in (("L", 1, 0), ("R", -1, WALK_FRAMES // 2)):
-        k = (frame + shift) % WALK_FRAMES
-        other = (k + WALK_FRAMES // 2) % WALK_FRAMES
-        pose[f"upperleg01.{side}"] = (-HIP[k], s * LEGS_IN, 0)
-        pose[f"lowerleg01.{side}"] = (KNEE[k], 0, 0)
-        pose[f"foot.{side}"] = (HIP[k] - KNEE[k] + ANKLE[k] if k in (4, 5) else (HIP[k] - KNEE[k]) * 0.75, 0, 0)
-        swing = HIP[other] * 0.95 - 4
-        pose[f"upperarm01.{side}"] = (11 - swing, s * ARM_DOWN, 0)
-        pose[f"lowerarm01.{side}"] = (-2 - max(0, swing) * 0.7, 0, s * -4)
-    twist = 5 * math.cos(frame / WALK_FRAMES * 2 * math.pi)
+    for side, s, shift in (("L", 1, 0.0), ("R", -1, 0.5)):
+        phase = frame / WALK_FRAMES + shift
+        hip, knee, ankle = (_through(table, phase) for table in (HIP, KNEE, ANKLE))
+        pose[f"upperleg01.{side}"] = (-hip, s * LEGS_IN, 0)
+        pose[f"lowerleg01.{side}"] = (knee, 0, 0)
+        # The sole stays flat while it bears weight and rolls onto the toes as it leaves.
+        toes = max(0.0, min(1.0, 1 - abs(phase % 1 - 0.58) / 0.14))
+        flat = (hip - knee) * 0.75
+        pose[f"foot.{side}"] = (flat + (hip - knee + ankle - flat) * toes, 0, 0)
+        swing = _through(HIP, phase + 0.5) * 0.85 - 4
+        pose[f"upperarm01.{side}"] = (17 - swing, s * ARM_DOWN, 0)
+        pose[f"lowerarm01.{side}"] = (6 - max(0, swing) * 0.6, 0, s * -4)
+    twist = 4 * math.cos(frame / WALK_FRAMES * 2 * math.pi)
     pose["spine03"] = (1.5, 0, -twist)
     pose["root"] = (0, 0, twist * 0.6)
     pose["spine01"] = (0, 0, -twist * 0.8)
@@ -493,17 +504,17 @@ def sitting(bite: float | None = None) -> Pose:
         pose[f"upperleg01.{side}"] = (-86, 0, s * 3)
         pose[f"lowerleg01.{side}"] = (84, 0, 0)
         pose[f"foot.{side}"] = (2, 0, 0)
-        pose[f"upperarm01.{side}"] = (-12, s * (ARM_DOWN - 4), 0)
-        pose[f"lowerarm01.{side}"] = (-38, 0, s * -20)
+        pose[f"upperarm01.{side}"] = (4, s * (ARM_DOWN - 3), 0)
+        pose[f"lowerarm01.{side}"] = (-62, 0, s * -17)
     pose["spine03"] = (9, 0, 0)
     pose["spine01"] = (4, 0, 0)
     pose["neck01"] = (-4, 0, 0)
     if bite is not None:
         pose["neck01"] = (8 - 6 * bite, 0, 0)
-        pose["upperarm01.L"] = (-20, ARM_DOWN - 4, 0)
-        pose["lowerarm01.L"] = (-48, 0, -26)
-        pose["upperarm01.R"] = (-22 - 24 * bite, -(ARM_DOWN - 6 - 8 * bite), 0)
-        pose["lowerarm01.R"] = (-48 - 52 * bite, -34 * bite, 24 - 6 * bite)
+        pose["upperarm01.L"] = (-4, ARM_DOWN - 3, 0)
+        pose["lowerarm01.L"] = (-62, 0, -20)
+        pose["upperarm01.R"] = (-6 - 32 * bite, -(ARM_DOWN - 5 - 8 * bite), 0)
+        pose["lowerarm01.R"] = (-62 - 42 * bite, -34 * bite, 17 + 3 * bite)
         pose["wrist.R"] = (14 * bite, 0, 16)
     return pose
 

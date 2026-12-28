@@ -16,7 +16,7 @@ import { tileToWorld, worldToTile, type GridMap, type GridPoint } from "@/src/ga
 import type { RuntimeSettings } from "../types";
 import { TILE_SIZE } from "../world";
 import type { LabelSink, OverlayContext } from "./context";
-import { LABEL_STYLE, LabelPool } from "./labels";
+import { LABEL_STYLE, LabelPool, RENDERED_LABEL_STYLE } from "./labels";
 import { OverlayView } from "./overlay";
 import { LOWER_END_PIXEL_RATIO, STANDARD_PIXEL_RATIO, TextureStudio } from "./textures";
 import { BakedWorldView } from "./baked/world";
@@ -188,7 +188,10 @@ export function create_scene_class(
         settings.quality === "standard" ? STANDARD_PIXEL_RATIO : LOWER_END_PIXEL_RATIO,
       );
       this.labels = new LabelPool((x, y, text, colourValue) =>
-        this.add.text(x, y, text, { ...LABEL_STYLE, color: colourValue }),
+        this.add.text(x, y, text, {
+          ...(bindings.art ? RENDERED_LABEL_STYLE : LABEL_STYLE),
+          color: colourValue,
+        }),
       );
       const surface: WorldSceneSurface = {
         add: {

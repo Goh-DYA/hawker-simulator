@@ -185,7 +185,7 @@ function CustomerStatusGuide() {
       >
         <span>
           <strong>Customer status bubbles</strong>
-          <small>See what every on-map symbol means</small>
+          <small>See what every on-map symbol means. Select a guest to see theirs at any time.</small>
         </span>
       </button>
       {open ? (

@@ -37,6 +37,18 @@ export const LABEL_STYLE: Phaser.Types.GameObjects.Text.TextStyle = {
   padding: { x: 5, y: 2 },
 };
 
+/** The label style over rendered art: small print on dark film, drawn fine enough to zoom into. */
+export const RENDERED_LABEL_STYLE: Phaser.Types.GameObjects.Text.TextStyle = {
+  ...LABEL_STYLE,
+  fontSize: "9px",
+  backgroundColor: "#142a26d9",
+  padding: { x: 5, y: 2.5 },
+  resolution: 4,
+};
+/** Label text over rendered art, plain and as a warning. */
+export const RENDERED_LABEL_INK = "#fff4dc";
+export const RENDERED_LABEL_WARNING = "#ffb09a";
+
 interface PooledLabel {
   readonly text: PoolText;
   x: number;

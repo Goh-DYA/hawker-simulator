@@ -11,6 +11,7 @@ const SHARED_GROUPS = [
   "hall",
   "trees",
   "props",
+  "person-shade",
   "furniture",
   "over",
   "dishes",

@@ -67,7 +67,7 @@ def laminate(colour, vary=0.04):
 
 def terrazzo(base="#d9d4c8"):
     """Polished terrazzo."""
-    return scanned("terrazzo_tiles", 1.6, tint=base, tint_amount=0.35, rough_shift=-0.25, bump=0.0, value=1.25, saturation=0.7)
+    return scanned("terrazzo_tiles", 1.6, tint=base, tint_amount=0.35, rough_shift=0.05, bump=0.0, value=1.25, saturation=0.7)
 
 
 def granite():
@@ -898,7 +898,7 @@ def skylight_diffuser():
         v = -1.35 + i * 0.9
         slab(v - 0.025, v + 0.025, -1.37, 1.37, z, z + 0.06, frame)
         slab(-1.37, 1.37, v - 0.025, v + 0.025, z, z + 0.06, frame)
-    slab(-1.35, 1.35, -1.35, 1.35, z + 0.012, z + 0.02, mat("#eef8ff", rough=0.4, alpha=0.32, emit=0.5), 0)
+    slab(-1.35, 1.35, -1.35, 1.35, z + 0.012, z + 0.02, mat("#eef8ff", rough=0.4, alpha=0.16, emit=0.4), 0)
 
 
 @item("festive-string-lights", 4, 1, spins=2, band="over", light=(0, 0, 2.4))
@@ -1423,6 +1423,10 @@ def fabric_ceiling_bunting():
 @item("tabletop-flower-vase", 1, 1, spins=1)
 def tabletop_flower_vase():
     group(plants.vase_flowers, (0, 0, 0.75))
+
+
+# Middle of the clock's face (y, z), where the renderer pins the hands.
+CLOCK_AT = (0.247, 1.42)
 
 
 @item("feature-centre-clock", 2, 1, band="north")

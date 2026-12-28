@@ -10,7 +10,7 @@ import json
 import math
 import os
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 
 import kit
@@ -200,9 +200,9 @@ def _bake_sheet(queue: list[Shot], ratio: float, samples: int, max_tiles: float,
             piece[..., 3] = np.minimum(piece[..., 3], np.asarray(Image.fromarray(parts[name]).crop((left, top, left + cell.width, top + cell.height))))
             save_sprite(f"{shot.key}.{name}", kit.trim(Image.fromarray(piece), -shot.extents[0], shot.extents[3], ratio))
         if shot.layer == "figure":
-            shade = _figure_shadow(shared[shot.share or shot.key], shot, cell.size, scale)
-            shade.alpha_composite(cell)
-            cell = shade
+            # Shadows of people are sprites of their own; see ``save_shade``.
+            save_sprite(shot.key, kit.trim(cell, -shot.extents[0], shot.extents[3], ratio))
+            continue
         save_sprite(shot.key, kit.trim(_feather(cell, min(0.14, 0.03 + 0.08 * shot.size[0]) * scale), -shot.extents[0], shot.extents[3], ratio))
     if not is_quiet:
         print(f"[bake] {len(shots)} sprites, {image.width}x{image.height}, build {built - start:.1f}s, render {time.time() - built:.1f}s", flush=True)
@@ -270,10 +270,17 @@ def _feather(cell: Image.Image, reach: float) -> Image.Image:
 SHADOW_BANDS = ((0.0, 0.12, 0.5, 0.025), (0.12, 0.5, 0.26, 0.05), (0.5, 1.0, 0.2, 0.085), (1.0, 2.2, 0.16, 0.13))
 
 
-def _figure_shadow(collection: bpy.types.Collection, shot: Shot, size: tuple[int, int], scale: float) -> Image.Image:
-    """Project a figure's mesh along the sun onto the floor and blur it more the higher it is."""
+def save_shade(key: str, objects: Iterable[bpy.types.Object], turn: float, ratio: float) -> None:
+    """Save the floor shadow of posed meshes standing at the origin, softer the higher a part is.
+
+    Args:
+        key: Sprite name.
+        objects: The meshes.
+        turn: Rotation about z, applied before the sun's direction.
+        ratio: Picture pixels per world pixel.
+    """
     points = []
-    for obj in collection.objects:
+    for obj in objects:
         if obj.type != "MESH" or not obj.data.vertices:
             continue
         coords = np.empty(len(obj.data.vertices) * 3, dtype=np.float32)
@@ -281,23 +288,24 @@ def _figure_shadow(collection: bpy.types.Collection, shot: Shot, size: tuple[int
         world = np.asarray(obj.matrix_world)
         points.append(coords.reshape(-1, 3) @ world[:3, :3].T + world[:3, 3])
     cloud = np.concatenate(points)
-    c, s = math.cos(shot.turn), math.sin(shot.turn)
+    c, s = math.cos(turn), math.sin(turn)
     x, y, z = cloud[:, 0] * c - cloud[:, 1] * s, cloud[:, 0] * s + cloud[:, 1] * c, cloud[:, 2]
     reach = 0.75
-    px = (x - kit.SUN_FROM[0] * z * reach + shot.extents[0]) * scale / 2
-    py = (shot.extents[3] - (y - kit.SUN_FROM[1] * z * reach)) * scale / 2
-    small = (max(1, size[0] // 2), max(1, size[1] // 2))
-    clear = np.ones((small[1], small[0]), np.float32)
+    x, y = x - kit.SUN_FROM[0] * z * reach, y - kit.SUN_FROM[1] * z * reach
+    margin, scale = 0.35, TILE_PX * ratio
+    left, top = float(x.min()) - margin, float(y.max()) + margin
+    size = (math.ceil((float(x.max()) + margin - left) * scale), math.ceil((top - float(y.min()) + margin) * scale))
+    px, py = ((x - left) * scale).astype(int), ((top - y) * scale).astype(int)
+    clear = np.ones((size[1], size[0]), np.float32)
     for low, high, dark, blur in SHADOW_BANDS:
-        inside = (z >= low) & (z < high) & (px >= 0) & (px < small[0]) & (py >= 0) & (py < small[1])
-        mask = np.zeros((small[1], small[0]), np.uint8)
-        mask[py[inside].astype(int), px[inside].astype(int)] = 255
-        picture = Image.fromarray(mask).filter(ImageFilter.MaxFilter(5)).filter(ImageFilter.GaussianBlur(blur * scale / 2))
+        inside = (z >= low) & (z < high)
+        mask = np.zeros((size[1], size[0]), np.uint8)
+        mask[py[inside], px[inside]] = 255
+        picture = Image.fromarray(mask).filter(ImageFilter.MaxFilter(5 if ratio > 0.7 else 3)).filter(ImageFilter.GaussianBlur(blur * scale))
         clear *= 1 - np.asarray(picture).astype(np.float32) / 255 * dark
-    alpha = Image.fromarray(((1 - clear) * 255).astype(np.uint8)).resize(size, Image.BICUBIC)
     shade = Image.new("RGBA", size, (20, 15, 12, 0))
-    shade.putalpha(alpha)
-    return shade
+    shade.putalpha(Image.fromarray(((1 - clear) * 255).astype(np.uint8)))
+    save_sprite(key, kit.trim(shade, left, top, ratio))
 
 
 def _hide_from_camera(stands: list[bpy.types.Object]) -> None:

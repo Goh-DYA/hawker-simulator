@@ -27,7 +27,12 @@ import { TILE_SIZE } from "../world";
 import { placeable_key, stall_key } from "./baked/keys";
 import type { ArtLibrary, ArtSprite } from "./baked/library";
 import type { OverlayContext } from "./context";
-import { boundsForObject, DEPTH_OVERLAY, renderedCustomerPosition } from "./geometry";
+import {
+  boundsForObject,
+  DEPTH_LIGHT_POOLS,
+  DEPTH_OVERLAY,
+  renderedCustomerPosition,
+} from "./geometry";
 import { SpriteSlot, type ImageFactory } from "./sprites";
 import type { TextureStudio } from "./textures";
 import { placeable_spec, stall_spec } from "./world";
@@ -45,6 +50,8 @@ const VALID_TEAL = 0x1f9f91;
 const INVALID_RED = 0xc75542;
 const QUEUE_AMBER = 0xe8b94f;
 const SEAT_BLUE = 0x4da8bc;
+/** Yellow floor tape. */
+const TAPE_YELLOW = 0xf2c230;
 const INK = 0x17352e;
 const CREAM = 0xfff7e5;
 
@@ -53,12 +60,16 @@ const CREAM = 0xfff7e5;
  */
 export class OverlayView {
   private readonly graphics: Phaser.GameObjects.Graphics;
+  private readonly floor: Phaser.GameObjects.Graphics;
   private ghost: SpriteSlot | undefined;
+  /** The tile the game starts on, which nobody has pointed at yet. */
+  private first_hover: GridPoint | undefined;
   private readonly createImage: ImageFactory;
 
   /**
    * @param scene - The scene's image and graphics factories.
    * @param studio - The texture studio, for the placement ghost.
+   * @param art - The rendered art, when the hall is drawn from it.
    */
   constructor(
     scene: OverlaySceneSurface,
@@ -68,6 +79,9 @@ export class OverlayView {
     this.graphics = scene.add.graphics();
     this.graphics.setDepth(DEPTH_OVERLAY);
     this.createImage = scene.add.image;
+    // Rendered art keeps guidance on the floor, under people's feet; painters draw it on top.
+    this.floor = art ? scene.add.graphics() : this.graphics;
+    if (art) this.floor.setDepth(DEPTH_LIGHT_POOLS + 0.5);
   }
 
   /**
@@ -78,19 +92,86 @@ export class OverlayView {
   draw(context: OverlayContext): void {
     const graphics = this.graphics;
     graphics.clear();
-    this.draw_queues(context);
-    this.draw_seats(context);
+    if (this.floor !== graphics) this.floor.clear();
+    if (this.is_rendered(context)) {
+      this.draw_floor_tape(context);
+      this.draw_waiting(context);
+    } else {
+      this.draw_queues(context);
+      this.draw_seats(context);
+      this.draw_customers(context);
+    }
     this.draw_selection(context);
-    this.draw_customers(context);
     this.draw_tool(context);
     if (context.isDebugOverlay) this.draw_debug(context);
   }
 
   /** Destroys the graphics and the ghost sprite. */
   destroy(): void {
+    if (this.floor !== this.graphics) this.floor.destroy();
     this.graphics.destroy();
     this.ghost?.destroy();
     this.ghost = undefined;
+  }
+
+  /** Tells whether the hall under the overlay is drawn from rendered art. */
+  private is_rendered(context: OverlayContext): boolean {
+    return this.art !== undefined && !context.frame.isHighContrast;
+  }
+
+  /** Marks queues as yellow tape on the floor with a bar where each guest stands. */
+  private draw_floor_tape(context: OverlayContext): void {
+    const { snapshot, state, catalog } = context;
+    const { floor } = this;
+    const layouts = planStallQueueLayouts(
+      snapshot.map,
+      state.objects,
+      context.effectiveCatalog,
+      get_navigation_reserved_points(snapshot),
+    );
+    for (const stall of snapshot.objects) {
+      if (catalog.placeables[stall.definitionId]?.kind !== "stall") continue;
+      const points = (layouts[stall.id] ?? []).map((cell) => tileToWorld(snapshot.map, cell));
+      points.forEach((point, index) => {
+        const towards = points[index + 1] ?? points[index - 1];
+        const is_upright = towards ? Math.abs(towards.y - point.y) > Math.abs(towards.x - point.x) : true;
+        floor.lineStyle(2.5, TAPE_YELLOW, index === 0 ? 0.8 : 0.5);
+        // The bar lies across the line, behind the heels of whoever stands there.
+        if (is_upright) floor.lineBetween(point.x - 12, point.y + 21, point.x + 12, point.y + 21);
+        else floor.lineBetween(point.x + 21, point.y - 12, point.x + 21, point.y + 12);
+      });
+    }
+    const seats = getSeatLocations(state.objects, catalog);
+    const seated = new Set(
+      snapshot.customers.filter(({ status }) => status === "eating").map(({ id }) => id),
+    );
+    for (const [key, customer_id] of Object.entries(snapshot.seatReservations)) {
+      // Someone sitting there says it better than a ring.
+      if (seated.has(customer_id)) continue;
+      const seat = seats.find((location) => `${location.objectId}:${location.index}` === key);
+      if (!seat) continue;
+      floor.lineStyle(2, SEAT_BLUE, 0.85);
+      floor.strokeCircle((seat.point.x + 0.5) * TILE_SIZE, (seat.point.y + 0.5) * TILE_SIZE + 2, 15);
+    }
+  }
+
+  /** Draws how much patience each waiting guest has left as a ring on the floor at their feet. */
+  private draw_waiting(context: OverlayContext): void {
+    const { floor } = this;
+    for (const customer of context.snapshot.customers) {
+      if (customer.status !== "queued" && customer.status !== "waiting-for-food") continue;
+      const position = renderedCustomerPosition(customer, context.frame.isReducedMotion);
+      const x = (position.x + 0.5) * TILE_SIZE;
+      const y = (position.y + 0.5) * TILE_SIZE;
+      const patience = context.catalog.archetypes[customer.archetypeId]?.patienceMs ?? 1;
+      const share = Math.max(0, Math.min(1, customer.patienceRemainingMs / patience));
+      floor.lineStyle(3, INK, 0.22);
+      floor.strokeCircle(x, y, 15);
+      floor.lineStyle(3, share > 0.35 ? TAPE_YELLOW : INVALID_RED, 1);
+      floor.beginPath();
+      floor.arc(x, y, 15, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * share);
+      floor.strokePath();
+    }
   }
 
   private draw_queues(context: OverlayContext): void {
@@ -400,6 +481,17 @@ export class OverlayView {
           hoverTile.x * TILE_SIZE + 14,
           (hoverTile.y + 1) * TILE_SIZE - 14,
         );
+      }
+    } else if (this.is_rendered(context)) {
+      // A quiet outline on the floor, once the pointer or the keyboard has chosen a tile.
+      this.first_hover ??= hoverTile;
+      if (hoverTile !== this.first_hover) {
+        const left = hoverTile.x * TILE_SIZE + 3;
+        const top = hoverTile.y * TILE_SIZE + 3;
+        this.floor.fillStyle(0xffffff, 0.14);
+        this.floor.fillRoundedRect(left, top, TILE_SIZE - 6, TILE_SIZE - 6, 5);
+        this.floor.lineStyle(1.5, 0xffffff, 0.75);
+        this.floor.strokeRoundedRect(left, top, TILE_SIZE - 6, TILE_SIZE - 6, 5);
       }
     } else {
       graphics.fillStyle(0xffffff, 0.12);

@@ -29,7 +29,7 @@ def poses_for(kind: str) -> dict[str, tuple[humans.PoseMaker, str]]:
     carries = {f"carry-walk{i}": ((lambda i=i: humans.carrying(humans.walk(i))), "tray") for i in range(humans.WALK_FRAMES)}
     stand = {"stand": (humans.relaxed, "")}
     if kind == "guest":
-        eats = {f"eat{i}": ((lambda b=b: humans.sitting(b)), "chopsticks") for i, b in enumerate((0.0, 0.5, 1.0))}
+        eats = {f"eat{i}": ((lambda b=b: humans.sitting(b)), "chopsticks") for i, b in enumerate((0.0, 0.35, 0.7, 1.0))}
         return {**stand, "glance": (humans.glancing, ""), "phone": (humans.phoning, "phone"), **walks, "sit": (humans.sitting, ""), **eats, "carry": (lambda: humans.carrying(humans.relaxed()), "tray"), **carries}
     if kind == "crew":
         wipes = {f"wipe{i}": ((lambda i=i: humans.wiping(i)), "cloth") for i in range(4)}
@@ -122,6 +122,17 @@ class Puppet:
             kit.box((right.x, right.y - 0.03, right.z - 0.035), (0.17, 0.13, 0.025), kit.mat("#5fa6c9", rough=0.9, bump=0.5), 0.012)
 
 
+def walk_cycle(puppet: Puppet) -> float:
+    """Measure the ground one walking cycle covers: twice the travel of a planted foot."""
+    puppet.ready()
+    spots = []
+    for frame in (0, humans.WALK_FRAMES // 2):
+        humans.apply_pose(puppet.rig, humans.walk(frame))
+        bpy.context.view_layer.update()
+        spots.append((puppet.rig.matrix_world @ puppet.rig.pose.bones["foot.L"].head).y)
+    return 2 * abs(spots[1] - spots[0])
+
+
 def bake_look(look: humans.Look, kind: str, ratio: float, samples: int, only: list[str] | None, facings: list[str]) -> list[str]:
     """Bake every pose and facing of one person."""
     puppet = Puppet(look)
@@ -134,8 +145,25 @@ def bake_look(look: humans.Look, kind: str, ratio: float, samples: int, only: li
     sheets.bake(shots, ratio, samples, max_tiles=400)
     if puppet.tray:
         with open(os.path.join(sheets.out_path(f"person/{look.name}"), "tray.json"), "w", encoding="utf-8") as handle:
-            json.dump({"y": puppet.tray[0], "z": puppet.tray[1]}, handle)
+            json.dump({"y": puppet.tray[0], "z": puppet.tray[1], "cycle": walk_cycle(puppet)}, handle)
     return [shot.key for shot in shots]
+
+
+def bake_shades(look: humans.Look) -> None:
+    """Save the floor shadow of every pose in all four directions, shared by the whole cast."""
+    kit.reset(1)
+    puppet = Puppet(look)
+    poses = {pose: made for kind in ("guest", "crew", "vendor") for pose, made in poses_for(kind).items()}
+    for pose, (maker, holds) in poses.items():
+        before = set(bpy.data.objects)
+        puppet.strike(maker, holds)
+        bpy.context.view_layer.update()
+        # The first pose also creates the person, whose own parts wait hidden below the floor.
+        figure = [obj for obj in kit.created_since(before) if not obj.hide_render and obj.type == "MESH"]
+        for facing, turn in {**FACINGS, "west": -math.pi / 2}.items():
+            sheets.save_shade(f"person/shade/{facing}-{pose}", figure, turn, 1)
+        for obj in figure:
+            bpy.data.objects.remove(obj)
 
 
 def main() -> None:
@@ -146,8 +174,12 @@ def main() -> None:
     parser.add_argument("--samples", type=int, default=32)
     parser.add_argument("--poses", help="comma-separated pose names")
     parser.add_argument("--facings", default="south,north,east")
+    parser.add_argument("--shades", action="store_true", help="bake only the shared shadows")
     parser.add_argument("--sheet")
     args = parser.parse_args()
+    if args.shades:
+        bake_shades(cast.GUESTS[0])
+        return
     everyone = [(look, "guest") for look in cast.GUESTS] + [(look, "vendor") for look in cast.VENDORS] + [(look, "crew") for look in cast.CREW]
     chosen = [(look, kind) for look, kind in everyone if not args.names or look.name in args.names or kind in args.names]
     keys = []

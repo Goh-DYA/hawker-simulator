@@ -43,6 +43,8 @@ export interface PlaceableFacts {
   readonly seat?: number;
   /** Height on screen of the hub that turning blades hang from. */
   readonly hub?: number;
+  /** Height on screen of a clock face's middle, and the face's radius. */
+  readonly clock?: readonly [lift: number, radius: number];
   /** Radius of the pool of light a lamp throws. */
   readonly light?: number;
 }
@@ -59,8 +61,11 @@ export interface ArtManifest {
   readonly ground: Readonly<Record<string, string>>;
   readonly placeables: Readonly<Record<string, PlaceableFacts>>;
   readonly stalls: Readonly<Record<string, readonly KitchenFacts[]>>;
-  /** Tray position in a person's hands: distance in front of the feet and height on screen. */
-  readonly trays: Readonly<Record<string, readonly [forward: number, lift: number]>>;
+  /**
+   * Each walking person's tray position (distance in front of the feet and height on screen) and
+   * the ground one full walking cycle of theirs covers, in tiles.
+   */
+  readonly trays: Readonly<Record<string, readonly [forward: number, lift: number, cycle: number]>>;
   readonly guests: readonly string[];
   readonly crew: readonly string[];
 }
