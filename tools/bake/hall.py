@@ -340,13 +340,13 @@ for _i in range(4):
 
 @piece("lamp")
 def lamp():
-    """A tapered galvanised street lamp whose arm reaches out over the road."""
-    grey = mat("#8d9596", rough=0.45, metal=0.55, vary=0.08)
-    slab(-0.11, 0.11, -0.11, 0.11, 0, 0.03, mat("#a39d91", rough=0.8), 0.01)
-    tube([(0, 0, 0.0), (0, 0, 0.7), (0, 0, 3.4), (0, -0.02, 4.0)], 0.056, grey, is_smooth=False, taper=(1.25, 1.15, 0.75, 0.6))
-    slab(-0.04, 0.04, -0.062, -0.05, 0.28, 0.52, mat("#6d7475", rough=0.5, metal=0.5), 0.004)
-    tube([(0, -0.02, 3.98), (0, -0.12, 4.14), (0, -0.5, 4.22), (0, -0.86, 4.24)], 0.027, grey)
-    slab(-0.085, 0.085, -1.32, -0.82, 4.2, 4.265, mat("#a9b0b1", rough=0.4, metal=0.5), 0.022)
+    """A footpath lamp: a slim painted post under a frosted globe, as in many older estates."""
+    paint = mat("#33413c", rough=0.45, metal=0.3, vary=0.08)
+    slab(-0.12, 0.12, -0.12, 0.12, 0, 0.03, mat("#a39d91", rough=0.8), 0.01)
+    lathe([(0, 0), (0.075, 0.02), (0.075, 0.42), (0.05, 0.5), (0.04, 0.55), (0.032, 2.95), (0.05, 3.0), (0.05, 3.06), (0, 3.06)], paint)
+    slab(-0.03, 0.03, -0.079, -0.07, 0.16, 0.36, mat("#53605b", rough=0.5, metal=0.4), 0.003)
+    ball((0, 0, 3.22), 0.2, mat("#ece6d6", rough=0.28, sss=0.15, coat=0.4), 4)
+    lathe([(0.0, 3.4), (0.07, 3.4), (0.06, 3.43), (0.015, 3.45), (0, 3.47)], paint)
 
 
 @piece("drain")

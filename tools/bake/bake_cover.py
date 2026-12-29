@@ -25,12 +25,14 @@ import stalls
 from kit import bpy
 
 # Camera place, the point it looks at, focal length (mm) and picture size.
-PLACE = (0.35, -4.9, 2.35)
-TARGET = (0.2, 1.6, 1.12)
-LENS = 36
+PLACE = (0.3, -4.35, 1.95)
+TARGET = (0.18, 1.6, 1.2)
+LENS = 35
 SIZE = (1000, 1100)
 FLOOR_REACH = 9
-DISH_SCALE = 1.25
+DISH_SCALE = 1.2
+# From a table's middle to its stools.
+SEAT_AWAY = 0.97
 
 
 def person(name: str, pose: humans.PoseMaker, at: tuple[float, float], turn: float, holds: str = "", dish: str = "") -> None:
@@ -51,9 +53,9 @@ def person(name: str, pose: humans.PoseMaker, at: tuple[float, float], turn: flo
 
 def plate(name: str, x: float, y: float, z: float, left: float = 1.0) -> None:
     """Serve a dish on its tray."""
-    kit.prism(kit.rounded(0.44, 0.32, 0.05, cx=x, cy=y), z, z + 0.018, kit.mat("#4a2a1c", rough=0.4), 0.004)
+    kit.prism(kit.rounded(0.44, 0.32, 0.05, cx=x, cy=y), z, z + 0.012, kit.mat("#4a2a1c", rough=0.4), 0.004)
     food.LEFT = left
-    kit.group(next(make for dish, make in food.DISHES.items() if dish.split("~")[0] == name), (x, y, z + 0.02), scale=DISH_SCALE)
+    kit.group(next(make for dish, make in food.DISHES.items() if dish.split("~")[0] == name), (x, y, z + 0.013), scale=DISH_SCALE)
 
 
 def floor() -> None:
@@ -72,7 +74,7 @@ def roof() -> None:
     """The rear wall, the louvres that let the daylight in, the roof steel and what hangs from it."""
     kit.slab(-10, 10, 4.85, 5, 0, 2.75, kit.tiles("#e6dfcc", "#c9bfa8", 0.2, "#ddd4bf"), 0)
     kit.slab(-10, 10, 4.82, 4.86, 1.62, 1.82, kit.tiles("#2f7a52", "#c9bfa8", 0.1, "#2a6d49"), 0)
-    kit.sheet([(-10, 5.3, 2.7), (10, 5.3, 2.7), (10, 5.3, 6), (-10, 5.3, 6)], kit.mat("#f3f8fb", rough=0.9, emit=1.1))
+    kit.sheet([(-10, 5.3, 2.7), (10, 5.3, 2.7), (10, 5.3, 6), (-10, 5.3, 6)], kit.mat("#dfeaf0", rough=0.9, emit=0.7))
     blade = kit.mat("#cfd2cc", rough=0.5)
     for i in range(12):
         kit.group(lambda: kit.box((0, 0, 0), (20, 0.24, 0.02), blade, 0), (0, 4.95, 2.85 + i * 0.2), tilt=(0.75, 0))
@@ -113,12 +115,13 @@ def scene() -> None:
         kit.group(furniture.ITEMS["round-cafe-table"].build, (cx, cy, 0))
         for k in range(seats):
             way = 2 * math.pi * k / seats + 0.3
-            kit.group(furniture.ITEMS["stacking-stool"].build, (cx + 1.0 * math.cos(way), cy + 1.0 * math.sin(way), 0))
+            kit.group(furniture.ITEMS["stacking-stool"].build, (cx + SEAT_AWAY * math.cos(way), cy + SEAT_AWAY * math.sin(way), 0))
     top = furniture.ITEMS["round-cafe-table"].top[3]
     guests = (
         ("wei", -1.45, -0.7, 5, 1, 0.35),
         ("nurul", -1.45, -0.7, 5, 0, None),
         ("ravi", -1.45, -0.7, 5, 2, 0.7),
+        ("jun", -1.45, -0.7, 5, 4, 0.0),
         ("grace", 1.9, -0.2, 5, 1, None),
         ("daniel", 1.9, -0.2, 5, 2, 0.35),
         ("siti", 4.6, 0.3, 4, 1, 0.7),
@@ -126,7 +129,7 @@ def scene() -> None:
     )
     for name, cx, cy, seats, k, bite in guests:
         way = 2 * math.pi * k / seats + 0.3
-        person(name, lambda bite=bite: humans.sitting(bite), (cx + 1.0 * math.cos(way), cy + 1.0 * math.sin(way)), way - math.pi / 2, "chopsticks" if bite is not None else "")
+        person(name, lambda bite=bite: humans.sitting(bite), (cx + SEAT_AWAY * math.cos(way), cy + SEAT_AWAY * math.sin(way)), way - math.pi / 2, "spoon" if bite is not None else "")
     for dish, cx, cy, way in (
         ("poached-chicken-rice", -1.45, -0.7, 1.55),
         ("char-kway-teow", -1.45, -0.7, 0.3),
