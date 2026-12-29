@@ -85,9 +85,16 @@ export function person_key(person: string, facing: Facing, pose: string): string
   return `person/${person}/${facing}-${pose}`;
 }
 
+/** How far along the cast each new guest is from the last; sharing no factor with its size. */
+const CAST_STRIDE = 7;
+
 /**
  * Chooses which rendered person a guest is. It depends on the guest's ID alone, so looks never
  * say anything about a persona or a health condition.
+ *
+ * Guests are numbered as they arrive, so the choice walks the cast in even strides: everyone in
+ * the cast comes in once before anyone comes in again, and lookalikes are rarely in sight of each
+ * other. A hash would seat three of the same person at one table every few minutes.
  *
  * @param manifest - The art manifest, which lists the guests.
  * @param customer_id - The guest.
@@ -95,5 +102,7 @@ export function person_key(person: string, facing: Facing, pose: string): string
  */
 export function guest_name(manifest: ArtManifest, customer_id: string): string {
   const { guests } = manifest;
-  return guests[stableVisualHash(customer_id) % guests.length] ?? "wei";
+  const number = /(\d+)$/.exec(customer_id)?.[1];
+  const place = number ? Number(number) * CAST_STRIDE : stableVisualHash(customer_id);
+  return guests[place % guests.length] ?? "wei";
 }
