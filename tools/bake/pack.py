@@ -43,7 +43,7 @@ DISH_RATIO = 3  # pixels per world pixel of a dish on a table
 def group_of(kind: str, name: str) -> str:
     """The set of pages a sprite is loaded with."""
     if kind == "hall":
-        return "trees" if name.startswith(("tree", "shrub")) else "hall"
+        return "trees" if name.startswith(("tree", "palm", "shrub")) else "hall"
     if kind == "prop":
         return "props"
     if kind == "dish":
@@ -100,9 +100,6 @@ def read_sprites() -> dict[str, dict[str, tuple[Image.Image, float, float, float
         if kind in ("placeable", "stall", "hall", "prop", "dish"):
             image = hanging_shadow(image) if name.endswith(".shadow") else soft_shadows(image)
             alpha = image.getchannel("A")
-        if name.startswith("tree"):
-            # The crowns stand in full sun, outside the roof the sprites are lit under.
-            image = Image.merge("RGBA", (*(band.point(lambda v, g=gain: min(255, round(255 * (v / 255) ** 0.8 * g))) for band, gain in zip(image.split()[:3], (1.06, 1.04, 0.9))), alpha))
         if name.endswith(".blades"):
             image, x, y = spin_blur(image, x, y, ratio, furniture.HANG * 0.7 * TILE)
             alpha = image.getchannel("A")

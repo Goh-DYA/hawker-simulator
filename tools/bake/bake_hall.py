@@ -24,8 +24,11 @@ def main() -> None:
     parser.add_argument("--sheet")
     args = parser.parse_args()
     names = [n for n in hall.PIECES if not args.names or n in args.names or n.split(".")[0] in args.names]
-    shots = [sheets.Shot(f"hall/{name}", hall.PIECES[name]) for name in names]
-    sheets.bake(shots, args.ratio, args.samples, max_tiles=70)
+    shots = [sheets.Shot(f"hall/{name}", hall.PIECES[name], layer="body" if name.split(".")[0] in hall.AFLOAT else "full") for name in names]
+    for light, is_outside in (("hall", False), ("outdoor", True)):
+        chosen = [shot for shot, name in zip(shots, names) if (name.split(".")[0] in hall.OUTSIDE) == is_outside]
+        if chosen:
+            sheets.bake(chosen, args.ratio, args.samples, max_tiles=70, light=light)
     if args.sheet:
         sheets.contact_sheet([s.key for s in shots], args.sheet, columns=6)
 

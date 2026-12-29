@@ -126,18 +126,18 @@ def _measure(corners: list[tuple[float, float, float]], turn: float, layer: str)
     return pad - min(xs), max(xs) + pad, pad - min(ys), max(ys) + pad
 
 
-def bake(shots: list[Shot], ratio: float, samples: int, max_tiles: float = 260, is_quiet: bool = False) -> None:
-    """Bake shots in as few renders as the tile budget allows."""
+def bake(shots: list[Shot], ratio: float, samples: int, max_tiles: float = 260, is_quiet: bool = False, light: str = "hall") -> None:
+    """Bake shots in as few renders as the tile budget allows, in one of the kit's lights."""
     # A sheet holds one kind of layer, because each layer needs its own render.
     queue = sorted(shots, key=lambda shot: shot.layer)
     while queue:
-        queue = _bake_sheet(queue, ratio, samples, max_tiles, is_quiet)
+        queue = _bake_sheet(queue, ratio, samples, max_tiles, is_quiet, light)
 
 
-def _bake_sheet(queue: list[Shot], ratio: float, samples: int, max_tiles: float, is_quiet: bool) -> list[Shot]:
+def _bake_sheet(queue: list[Shot], ratio: float, samples: int, max_tiles: float, is_quiet: bool, light: str) -> list[Shot]:
     """Bake the first shots of a queue and return the rest."""
     start = time.time()
-    kit.reset(samples)
+    kit.reset(samples, light=light)
     scene = bpy.context.scene
     shared: dict[str, bpy.types.Collection] = {}
     corners: dict[str, list[tuple[float, float, float]]] = {}
@@ -222,6 +222,13 @@ def _mask(name: str, shots: list[Shot], shared: dict[str, bpy.types.Collection],
     kept = []
     for shot in shots:
         for obj in shared[shot.share or shot.key].objects:
+            # Library models are shared between instances, so they never belong to a mask.
+            for part in obj.instance_collection.all_objects if obj.instance_collection else ():
+                for slot in part.material_slots:
+                    if slot.material is not hole:
+                        kept.append((slot, slot.link, slot.material))
+                        slot.link = "OBJECT"
+                        slot.material = hole
             if obj.type not in ("MESH", "CURVE", "FONT"):
                 continue
             centre = obj.matrix_world @ (sum((kit.Vector(c) for c in obj.bound_box), kit.Vector()) / 8)
@@ -236,7 +243,7 @@ def _mask(name: str, shots: list[Shot], shared: dict[str, bpy.types.Collection],
     scene.cycles.use_denoising = False
     picture = kit.render_view(0, width, 0, depth, ratio, path)
     scene.cycles.samples, scene.cycles.use_denoising, ground.hide_render = samples, True, False
-    for slot, link, material in kept:
+    for slot, link, material in reversed(kept):
         slot.material = material
         slot.link = link
     return np.asarray(picture)[..., 3]

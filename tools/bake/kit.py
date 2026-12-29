@@ -27,6 +27,8 @@ ELEVATION_DEG = math.degrees(math.atan(1 / HEIGHT_SCALE))
 TILE_PX = 48
 DEFAULT_RATIO = 2
 SUN_FROM = (-0.36, 0.3, 1.0)
+# Under the roof the daylight is broad and soft; outside, a high sun throws crisp shadows.
+LIGHTS = {"hall": {"sun": 1.9, "angle": 30, "tone": (1.0, 0.94, 0.85), "sky": 0.85}, "outdoor": {"sun": 4.3, "angle": 2.5, "tone": (1.0, 0.95, 0.86), "sky": 0.95}}
 CACHE = os.environ.get("BAKE_CACHE", "scratch/bake-cache")
 
 Vec3 = Sequence[float]
@@ -45,8 +47,15 @@ class Sprite:
 # --------------------------------------------------------------------------- scene
 
 
-def reset(samples: int = 64, has_ground: bool = True) -> None:
-    """Empty the file and set up the renderer, the light and the shadow-catching ground."""
+def reset(samples: int = 64, has_ground: bool = True, light: str = "hall") -> None:
+    """Empty the file and set up the renderer, the light and the shadow-catching ground.
+
+    Args:
+        samples: Path-tracing samples a pixel.
+        has_ground: Whether to add the plane that only catches shadows.
+        light: A key of ``LIGHTS``.
+    """
+    rays = LIGHTS[light]
     bpy.ops.wm.read_factory_settings(use_empty=True)
     _MATERIALS.clear()
     _LIBRARY.clear()
@@ -88,7 +97,7 @@ def reset(samples: int = 64, has_ground: bool = True) -> None:
     ramp.color_ramp.elements[1].position = 0.75
     ramp.color_ramp.elements[1].color = (0.86, 0.93, 1.0, 1)
     links.new(ramp.outputs[0], background.inputs[0])
-    background.inputs[1].default_value = 0.85
+    background.inputs[1].default_value = rays["sky"]
     # What shiny things reflect is the hall itself: dim stalls round the sides and a grey roof with
     # bright gaps. Mirroring the plain sky instead turns every steel top white.
     mirrored = nodes.new("ShaderNodeBackground")
@@ -107,9 +116,9 @@ def reset(samples: int = 64, has_ground: bool = True) -> None:
     links.new(mirrored.outputs[0], either.inputs[2])
     links.new(either.outputs[0], nodes["World Output"].inputs["Surface"])
     sun_data = bpy.data.lights.new("sun", "SUN")
-    sun_data.energy = 1.9
-    sun_data.angle = math.radians(30)
-    sun_data.color = (1.0, 0.94, 0.85)
+    sun_data.energy = rays["sun"]
+    sun_data.angle = math.radians(rays["angle"])
+    sun_data.color = rays["tone"]
     sun = bpy.data.objects.new("sun", sun_data)
     sun.rotation_euler = Vector(SUN_FROM).to_track_quat("Z", "Y").to_euler()
     scene.collection.objects.link(sun)

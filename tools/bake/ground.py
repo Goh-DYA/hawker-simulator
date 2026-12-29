@@ -6,10 +6,11 @@ without a seam. Usage: ``BAKE_CACHE=... python tools/bake/ground.py``.
 
 from __future__ import annotations
 
+import math
 import os
 
 import numpy as np
-from PIL import Image, ImageFilter
+from PIL import Image, ImageDraw, ImageFilter
 
 CACHE = os.environ.get("BAKE_CACHE", "scratch/bake-cache")
 SPAN = 16  # tiles covered by each picture
@@ -117,25 +118,40 @@ def repeat(surface: np.ndarray, side: int) -> np.ndarray:
 
 def grass(side: int) -> np.ndarray:
     """Cow grass: two scales of scanned turf, greener and patchier than the scan."""
-    fine = level(scan("leafy_grass", side // 4), (0.36, 0.415, 0.215), 1.15)
-    other = level(np.rot90(scan("leafy_grass", side // 2)).copy(), (0.325, 0.385, 0.19), 1.0)
+    fine = level(scan("leafy_grass", side // 4), (0.475, 0.545, 0.255), 0.95)
+    other = level(np.rot90(scan("leafy_grass", side // 2)).copy(), (0.455, 0.53, 0.24), 0.85)
     blend = np.clip(0.5 + 0.9 * cloud(side, side // 7, 3), 0, 1)[..., None]
     turf = repeat(fine, side) * blend + repeat(other, side) * (1 - blend)
     dry = np.clip(cloud(side, side // 9, 11) - 0.35, 0, 1)[..., None]
-    turf = turf * (1 - dry * 0.5) + np.array([0.47, 0.43, 0.25]) * dry * 0.5 * (0.8 + 0.4 * turf.mean(2, keepdims=True) / 0.3)
-    return turf * (1 + 0.1 * cloud(side, side // 5, 5))[..., None]
+    turf = turf * (1 - dry * 0.5) + np.array([0.60, 0.55, 0.32]) * dry * 0.5 * (0.8 + 0.4 * turf.mean(2, keepdims=True) / 0.3)
+    return turf * (1 + 0.045 * cloud(side, side // 5, 5))[..., None]
 
 
 def asphalt(side: int) -> np.ndarray:
     """Sun-greyed asphalt."""
-    base = repeat(level(scan("clean_asphalt", side // 2), (0.36, 0.36, 0.365), 1.6), side)
-    grain = np.random.default_rng(2).normal(0, 0.022, (side, side, 1))
-    return (base + grain) * (1 + 0.05 * cloud(side, side // 6, 9) + 0.03 * cloud(side, side // 22, 10))[..., None]
+    base = repeat(level(scan("clean_asphalt", side // 2), (0.455, 0.445, 0.43), 1.5), side)
+    grain = np.random.default_rng(2).normal(0, 0.02, (side, side, 1))
+    road = (base + grain) * (1 + 0.05 * cloud(side, side // 6, 9) + 0.03 * cloud(side, side // 22, 10))[..., None]
+    px = side / SPAN
+    # Hairline cracks filled with bitumen.
+    rng = np.random.default_rng(6)
+    for _ in range(3):
+        x, y, way = rng.uniform(0, SPAN), rng.uniform(0, SPAN), rng.uniform(-0.4, 0.4)
+        line = Image.new("L", (side, side))
+        pen, points = ImageDraw.Draw(line), [(x * px, y * px)]
+        for _ in range(28):
+            way += rng.normal(0, 0.35)
+            way *= 0.9
+            x, y = x + 0.12 * math.cos(way), y + 0.12 * math.sin(way)
+            points.append((x * px, y * px))
+        pen.line(points, fill=150, width=2)
+        road *= 1 - 0.35 * (np.asarray(line.filter(ImageFilter.GaussianBlur(0.8))) / 255.0)[..., None]
+    return road
 
 
 def pavers(side: int) -> np.ndarray:
     """Interlocking concrete footpath pavers."""
-    return repeat(level(scan("concrete_pavement", side // 4), (0.60, 0.57, 0.52), 1.5), side) * (1 + 0.045 * cloud(side, side // 6, 12))[..., None]
+    return repeat(level(scan("concrete_pavement", side // 4), (0.735, 0.70, 0.635), 1.35), side) * (1 + 0.045 * cloud(side, side // 6, 12))[..., None]
 
 
 def main() -> None:

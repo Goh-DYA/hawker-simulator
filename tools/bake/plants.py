@@ -59,7 +59,7 @@ def blade(points, width, material, fold=0.25, segments=10, droop_tip=True):
     return from_bmesh(bm, material)
 
 
-def frond(origin, angle, length, material, stem, rise=0.55, leaflets=16, leaf_length=0.2, seed=0):
+def frond(origin, angle, length, material, stem, rise=0.55, leaflets=16, leaf_length=0.2, seed=0, slim=0.17):
     """A feathered palm frond arching out from a crown."""
     rng = random.Random(seed)
     c, s = math.cos(angle), math.sin(angle)
@@ -80,7 +80,7 @@ def frond(origin, angle, length, material, stem, rise=0.55, leaflets=16, leaf_le
             dx, dy = c * 0.75 - s * side, s * 0.75 + c * side
             norm = math.hypot(dx, dy)
             dx, dy = dx / norm, dy / norm
-            blade([base, base + Vector((dx * size * 0.5, dy * size * 0.5, size * 0.1)), base + Vector((dx * size, dy * size, -size * 0.32))], size * 0.17, material, 0.2, 5)  # noqa: F405
+            blade([base, base + Vector((dx * size * 0.5, dy * size * 0.5, size * 0.1)), base + Vector((dx * size, dy * size, -size * 0.32))], size * slim, material, 0.2, 5)  # noqa: F405
 
 
 def areca(height=1.5, seed=2):
