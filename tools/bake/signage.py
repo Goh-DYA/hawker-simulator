@@ -76,6 +76,14 @@ def panel(name: str, width: int, height: int, back: str, parts: list[tuple], bor
     for kind, where, *rest in parts:
         if kind == "text":
             fit_text(draw, scale(where), rest[0], rest[1], rest[2])
+        elif kind == "line-text":
+            # One type size across a set of cards, narrowed only when a long name would not fit.
+            face = font(rest[1], rest[3])
+            room = width * 0.95
+            wide = draw.textlength(rest[0], font=face)
+            if wide > room:
+                face = font(rest[1], int(rest[3] * room / wide))
+            draw.text((where[0] * width, where[1] * height), rest[0], font=face, fill=rest[2], anchor="mm")
         elif kind == "rect":
             draw.rounded_rectangle(scale(where), min(width, height) * (rest[1] if len(rest) > 1 else 0.0), fill=rest[0])
         elif kind == "oval":
@@ -95,6 +103,27 @@ def panel(name: str, width: int, height: int, back: str, parts: list[tuple], bor
     if border:
         draw.rounded_rectangle((edge / 2, edge / 2, width - 1 - edge / 2, height - 1 - edge / 2), radius, outline=border, width=edge)
     return save(name, image)
+
+
+def payment_code(seed: int) -> str:
+    """A counter card with a made-up square code; it encodes nothing and scans as nothing."""
+    rng = random.Random(seed)
+    n, cell, left, top = 21, 9, 34, 92
+    image = Image.new("RGB", (257, 390), "#ffffff")
+    draw = ImageDraw.Draw(image)
+    draw.rectangle((0, 0, 257, 72), fill="#b3261a")
+    fit_text(draw, (20, 14, 237, 58), "SCAN TO PAY", "Inter-Bold", "#ffffff")
+    for i in range(n):
+        for j in range(n):
+            if rng.random() < 0.48:
+                draw.rectangle((left + i * cell, top + j * cell, left + i * cell + cell - 1, top + j * cell + cell - 1), fill="#15171a")
+    for i, j in ((0, 0), (n - 7, 0), (0, n - 7)):
+        x, y = left + i * cell, top + j * cell
+        for inset, fill in ((-1, "#ffffff"), (0, "#15171a"), (1, "#ffffff"), (2, "#15171a")):
+            draw.rectangle((x + inset * cell, y + inset * cell, x + (7 - inset) * cell - 1, y + (7 - inset) * cell - 1), fill=fill)
+    draw.rectangle((0, 318, 257, 390), fill="#ece7da")
+    fit_text(draw, (40, 334, 217, 374), "THANK YOU", "Inter-Bold", "#3b3a38")
+    return save(f"pay-{seed}", image)
 
 
 def dish_photo(dish: str) -> str:

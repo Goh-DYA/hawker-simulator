@@ -25,7 +25,7 @@ def shots_of(stall: stalls.Stall, sides: list[str], states: list[str]) -> list[s
         vendor_y = stalls.vendor_at(stall, side)[1]
         for state in states:
             key = f"stall/{stall.id}@{spin}" + ("" if state == "open" else ".shut")
-            masks = {"front": lambda obj, centre, y=vendor_y: centre.y < y - 0.12, "glow": lambda obj, centre: "glow" in obj}
+            masks = {"front": lambda obj, centre, y=vendor_y: centre.y < y - 0.12 and centre.z > 0.05, "glow": lambda obj, centre: "glow" in obj}
             shots.append(sheets.Shot(key, lambda side=side, state=state: stalls.build_stall(stall, side, state == "open"), masks=masks if state == "open" else {}))
     return shots
 
