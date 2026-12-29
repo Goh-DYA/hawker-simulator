@@ -109,14 +109,19 @@ def create(look: Look) -> bpy.types.Object:  # noqa: F405
     if look.hair:
         hair = add("Hair", "hair", look.hair)
         for slot in hair.material_slots:
-            _tint(slot.material, look.hair_colour, saturation=0.1, value=5.0 if look.hair_colour > "#777777" else 1.7)
+            _tint(slot.material, look.hair_colour, saturation=0.1, value=_lift(slot.material, 0.75, 16.0) if look.hair_colour > "#777777" else 1.7)
     for name, tone in look.wear:
         cloth = add("Clothes", "clothes", name)
         if tone and name in TEES:
             _swap_diffuse(cloth, recolour_tee(name, tone))
         elif tone:
             for slot in cloth.material_slots:
-                _tint(slot.material, tone, saturation=0.12, value=1.7)
+                _tint(slot.material, tone, saturation=0.12, value=_lift(slot.material))
+        if name in LONG_SKIRTS:
+            straighten_skirt(cloth, rig)
+            # A plain weave: the asset's own dense print turns to noise at sprite size.
+            cloth.data.materials.clear()
+            cloth.data.materials.append(mat(tone or "#4a4a52", rough=0.85, vary=0.12, vary_scale=5, bump=0.25, bump_scale=90))  # noqa: F405
     for kind, tone in look.extras:
         EXTRAS[kind](body, rig, tone)
     # Skin scattering is invisible at sprite size and slow to render.
@@ -130,6 +135,51 @@ def create(look: Look) -> bpy.types.Object:  # noqa: F405
     return rig
 
 
+# Skirts whose flared, pointed hems are turned into the straight fall of a baju kurung or sarong.
+LONG_SKIRTS = {"toigo_long_full_skirt"}
+
+
+def _lift(material: bpy.types.Material, target: float = 0.62, most: float = 24.0) -> float:  # noqa: F405
+    """How much to brighten a texture so that a tint over it comes out near the chosen colour."""
+    queue = [n for n in material.node_tree.nodes if n.type == "BSDF_PRINCIPLED"]
+    queue = [link.from_node for n in queue for link in n.inputs["Base Color"].links]
+    while queue:
+        node = queue.pop()
+        if node.type != "TEX_IMAGE" or not node.image:
+            queue += [link.from_node for socket in node.inputs for link in socket.links]
+            continue
+        picture = Image.open(bpy.path.abspath(node.image.filepath)).convert("RGBA").resize((128, 128))  # noqa: F405
+        pixels = np.asarray(picture).astype(np.float32) / 255  # noqa: F405
+        light = pixels[..., :3] @ np.array([0.3, 0.59, 0.11])  # noqa: F405
+        seen = light[(pixels[..., 3] > 0.5) & (light > 0.02)]
+        if seen.size:
+            # The node works on linear light.
+            return float(np.clip(target / max(0.01, float(np.median(seen)) ** 2.2), 0.7, most))  # noqa: F405
+    return 1.7
+
+
+def straighten_skirt(cloth: bpy.types.Object, rig: bpy.types.Object) -> None:  # noqa: F405
+    """Narrow a full skirt towards the ankles and level its hem."""
+    hip = _joint(rig, "upperleg01.L").z
+    points = cloth.data.vertices
+    # The assets lie with the figure's height on z once their own transform is applied.
+    world = cloth.matrix_world
+    back = world.inverted()
+    spots = [world @ v.co for v in points]
+    low = min(p.z for p in spots)
+    hem = low + 0.035
+    for vert, spot in zip(points, spots):
+        t = min(1.0, max(0.0, (hip + 0.02 - spot.z) / (hip - low)))
+        reach = math.hypot(spot.x, spot.y - 0.02)
+        limit = 0.2 - 0.03 * t
+        # Folds stay, but shallow: the cloth hangs inside a soft limit instead of standing out.
+        narrow = 1.0 if t <= 0 or reach < 1e-6 else (limit * (1 - math.exp(-reach / limit)) * 1.28) / reach
+        narrow = 1 + (min(1.0, narrow) - 1) * min(1.0, t * 3)
+        spot.x, spot.y = spot.x * narrow, 0.02 + (spot.y - 0.02) * narrow
+        spot.z = max(spot.z, hem + 0.004 * math.sin(spot.x * 60))
+        vert.co = back @ spot
+
+
 # Outfits whose texture holds a printed tee above plain jeans: the shirt panels are the top strip
 # and, on some, the right-hand strip. The value says which texture axis runs down the shirt.
 TEES = {"female_casualsuit01": "x", "female_casualsuit02": "x", "male_casualsuit02": "y", "male_casualsuit04": "y", "male_casualsuit06": "y"}
@@ -139,12 +189,14 @@ def recolour_tee(name: str, tone: str) -> str:
     """Repaint the shirt of a tee-and-jeans texture, dropping its logo.
 
     ``tone`` is ``#rrggbb``, optionally followed by a pattern and its colour, for example
-    ``#f2efe6:stripe:#2b4a78``. Patterns are ``stripe``, ``check`` and ``print``.
+    ``#f2efe6:stripe:#2b4a78``. Patterns are ``stripe``, ``check`` and ``print``. A second colour
+    after a slash dyes the jeans, for example ``#f2efe6/#8f8265``.
     """
-    colour, pattern, second = (tone.split(":") + ["", ""])[:3] if ":" in tone else (tone, "", "")
+    tone_, _, trousers = tone.partition("/")
+    colour, pattern, second = (tone_.split(":") + ["", ""])[:3]
     folder = os.path.join(CACHE, "tints")  # noqa: F405
     os.makedirs(folder, exist_ok=True)
-    path = os.path.join(folder, f"{name}-{tone.replace('#', '').replace(':', '-')}.png")
+    path = os.path.join(folder, f"{name}-{tone.replace('#', '').replace(':', '-').replace('/', '_')}.png")
     if os.path.exists(path):
         return path
     source = Image.open(os.path.join(ASSETS, "clothes", name, f"{name}_diffuse.png")).convert("RGB").resize((1024, 1024), Image.LANCZOS)  # noqa: F405
@@ -177,6 +229,12 @@ def recolour_tee(name: str, tone: str) -> str:
                 mask |= np.hypot(down - cy, across - cx) < r * (0.65 + 0.35 * np.cos(5 * angle))  # noqa: F405
         paint[mask] = other
     pixels[is_shirt] = np.clip(paint * shade[..., None], 0, 1)[is_shirt]  # noqa: F405
+    if trousers:
+        dye = np.array([int(trousers[i : i + 2], 16) / 255 for i in (1, 3, 5)])  # noqa: F405
+        legs = ~is_shirt
+        # Worn denim is far more uneven than drill or wool, so its shading is kept at half strength.
+        shade = 1 + (light / max(0.05, float(np.median(light[legs]))) - 1) * 0.45  # noqa: F405
+        pixels[legs] = np.clip(dye * shade[..., None], 0, 1)[legs]  # noqa: F405
     Image.fromarray((pixels * 255).astype(np.uint8)).save(path)  # noqa: F405
     return path
 
@@ -261,7 +319,9 @@ def headscarf(body: bpy.types.Object, rig: bpy.types.Object, tone: str) -> None:
         return not is_face
 
     def offset(co: Vector, normal: Vector) -> float:  # noqa: F405
-        return 0.012 + 0.03 * max(0.0, 1 - abs(co.z - neck.z - 0.02) / 0.1)
+        # Smoothing pulls the crown in, so it is pushed out further than the rest.
+        crown = min(1.0, max(0.0, (co.z - eye.z + 0.01) / 0.05))
+        return 0.012 + 0.026 * crown + 0.03 * max(0.0, 1 - abs(co.z - neck.z - 0.02) / 0.1)
 
     cloth = mat(tone, rough=0.75, vary=0.06, bump=0.25, bump_scale=120)  # noqa: F405
     _shell(body, rig, keep, offset, cloth, 14, "headscarf")
@@ -402,7 +462,40 @@ def tote(body: bpy.types.Object, rig: bpy.types.Object, tone: str) -> None:  # n
         _bone_parent(part, rig, "spine03")
 
 
-EXTRAS = {"headscarf": headscarf, "cap": cap, "apron": apron, "glasses": glasses, "backpack": backpack, "tote": tote}
+def slippers(body: bpy.types.Object, rig: bpy.types.Object, tone: str) -> None:  # noqa: F405
+    """Rubber slippers: a sole under each bare foot and a strap over the toes."""
+    sole, strap = mat("#2b2a2a", rough=0.8), mat(tone, rough=0.5)  # noqa: F405
+    for side in "LR":
+        foot, toe = rig.data.bones[f"foot.{side}"], rig.data.bones[f"toe2-1.{side}"]
+        heel, tip = foot.head_local, toe.head_local
+        s = 1 if side == "L" else -1
+        way = math.atan2(tip.x - heel.x, -(tip.y - heel.y))
+        middle = ((heel.x + tip.x) / 2 + 0.004 * s, (heel.y + tip.y) / 2 - 0.01)
+        part = group(lambda: prism(rounded(0.092, 0.27, 0.045), 0, 0.018, sole, 0.004), (*middle, -0.016), way)  # noqa: F405
+        over = tube([(tip.x - 0.04, tip.y + 0.035, 0.012), (tip.x - 0.012 * s, tip.y - 0.004, 0.052), (tip.x + 0.04, tip.y + 0.035, 0.012)], 0.008, strap)  # noqa: F405
+        for obj in (part, over):
+            _bone_parent(obj, rig, f"foot.{side}")
+
+
+def bermudas(body: bpy.types.Object, rig: bpy.types.Object, tone: str) -> None:  # noqa: F405
+    """Loose knee-length shorts."""
+    hip, knee = _joint(rig, "upperleg01.L").z, _joint(rig, "lowerleg01.L").z
+    waist, hem = hip + 0.035, knee + 0.045
+    cloth = mat(tone, rough=0.85, vary=0.08, bump=0.3, bump_scale=70)  # noqa: F405
+
+    def keep(co: Vector, normal: Vector) -> bool:  # noqa: F405
+        return hem < co.z < waist and abs(co.x) < 0.26 and not (co.z > hip - 0.12 and abs(co.x) > 0.2)
+
+    def offset(co: Vector, normal: Vector) -> float:  # noqa: F405
+        # Wider towards the hem on the outside, close at the waist and between the legs.
+        loose = min(1.0, max(0.0, (waist - co.z) / (waist - hem)))
+        is_inside = co.x * normal.x < 0 and abs(normal.x) > 0.5
+        return 0.005 + (0.008 if is_inside else 0.026) * loose
+
+    _shell(body, rig, keep, offset, cloth, 3, "bermudas")
+
+
+EXTRAS = {"bermudas": bermudas, "slippers": slippers, "headscarf": headscarf, "cap": cap, "apron": apron, "glasses": glasses, "backpack": backpack, "tote": tote}
 
 
 # --------------------------------------------------------------------------- posing
@@ -431,7 +524,7 @@ def apply_pose(rig: bpy.types.Object, pose: Pose) -> None:  # noqa: F405
         bone.matrix_basis = (rest.inverted() @ parent.inverted() @ combined @ rest).to_4x4()
 
 
-ARM_DOWN = 37.0
+ARM_DOWN = 41.0
 LEGS_IN = 5.0
 
 
@@ -498,24 +591,27 @@ def carrying(base: Pose) -> Pose:
 
 
 def sitting(bite: float | None = None) -> Pose:
-    """Seated with thighs level; ``bite`` moves the right hand from the bowl (0) to the mouth (1)."""
+    """Seated close to a table, leaning in with the forearms on its edge.
+
+    ``bite`` moves the right hand from the bowl (0) to the mouth (1), while the head dips to meet it.
+    """
     pose = relaxed()
     for side, s in (("L", 1), ("R", -1)):
-        pose[f"upperleg01.{side}"] = (-86, 0, s * 3)
-        pose[f"lowerleg01.{side}"] = (84, 0, 0)
-        pose[f"foot.{side}"] = (2, 0, 0)
-        pose[f"upperarm01.{side}"] = (4, s * (ARM_DOWN - 3), 0)
-        pose[f"lowerarm01.{side}"] = (-62, 0, s * -17)
+        pose[f"upperleg01.{side}"] = (-84, 0, s * -4)
+        pose[f"lowerleg01.{side}"] = (94, 0, 0)
+        pose[f"foot.{side}"] = (-8, 0, 0)
+        pose[f"upperarm01.{side}"] = (-24, s * (ARM_DOWN + 1), 0)
+        pose[f"lowerarm01.{side}"] = (-52, 0, s * -30)
     pose["spine03"] = (9, 0, 0)
-    pose["spine01"] = (4, 0, 0)
+    pose["spine01"] = (6, 0, 0)
     pose["neck01"] = (-4, 0, 0)
     if bite is not None:
-        pose["neck01"] = (8 - 6 * bite, 0, 0)
-        pose["upperarm01.L"] = (-4, ARM_DOWN - 3, 0)
-        pose["lowerarm01.L"] = (-62, 0, -20)
-        pose["upperarm01.R"] = (-6 - 32 * bite, -(ARM_DOWN - 5 - 8 * bite), 0)
-        pose["lowerarm01.R"] = (-62 - 42 * bite, -34 * bite, 17 + 3 * bite)
-        pose["wrist.R"] = (14 * bite, 0, 16)
+        pose["spine01"] = (8 + 3 * bite, 0, 0)
+        pose["neck01"] = (8 + 3 * bite, 0, 0)
+        pose["head"] = (2 + 4 * bite, 0, 0)
+        pose["upperarm01.R"] = (-28 - 14 * bite, -(ARM_DOWN + 1 - 9 * bite), 0)
+        pose["lowerarm01.R"] = (-46 - 56 * bite, -26 * bite, 26 + 22 * bite)
+        pose["wrist.R"] = (6 * bite, 0, 14)
     return pose
 
 

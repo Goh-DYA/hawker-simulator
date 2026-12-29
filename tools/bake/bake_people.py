@@ -29,7 +29,7 @@ def poses_for(kind: str) -> dict[str, tuple[humans.PoseMaker, str]]:
     carries = {f"carry-walk{i}": ((lambda i=i: humans.carrying(humans.walk(i))), "tray") for i in range(humans.WALK_FRAMES)}
     stand = {"stand": (humans.relaxed, "")}
     if kind == "guest":
-        eats = {f"eat{i}": ((lambda b=b: humans.sitting(b)), "chopsticks") for i, b in enumerate((0.0, 0.35, 0.7, 1.0))}
+        eats = {f"eat{i}": ((lambda b=b: humans.sitting(b)), "spoon") for i, b in enumerate((0.0, 0.26, 0.5, 0.7))}
         return {**stand, "glance": (humans.glancing, ""), "phone": (humans.phoning, "phone"), **walks, "sit": (humans.sitting, ""), **eats, "carry": (lambda: humans.carrying(humans.relaxed()), "tray"), **carries}
     if kind == "crew":
         wipes = {f"wipe{i}": ((lambda i=i: humans.wiping(i)), "cloth") for i in range(4)}
@@ -108,12 +108,13 @@ class Puppet:
         elif holds == "phone":
             slab = kit.group(lambda: kit.box((0, 0, 0), (0.075, 0.15, 0.009), kit.mat("#16181b", rough=0.15, coat=0.8), 0.004), (right.x + 0.015, right.y - 0.03, right.z + 0.03), 0.2, tilt=(-0.5, 0))
             del slab
-        elif holds == "chopsticks":
+        elif holds == "spoon":
+            # Fork and spoon suit every stall in the hall, which chopsticks would not.
             direction = (right - wrists["R"]).normalized()
-            for dx in (-0.006, 0.006):
-                start = right + kit.Vector((dx, 0, 0.012)) - direction * 0.03
-                tip = right + kit.Vector((0.05 + dx * 0.4, 0, -0.02)) + direction * 0.17
-                kit.tube([tuple(start), tuple(tip)], 0.004, kit.mat("#b98a55", rough=0.5), is_smooth=False)
+            start = right + kit.Vector((0, 0, 0.012)) - direction * 0.03
+            tip = right + kit.Vector((0.035, 0, -0.012)) + direction * 0.1
+            kit.tube([tuple(start), tuple(tip)], 0.0045, kit.steel(0.2), is_smooth=False)
+            kit.ball(tuple(tip), (0.019, 0.026, 0.008), kit.steel(0.2), 2)
         elif holds == "ladle":
             tip = right + kit.Vector((0.05, -0.2, -0.08))
             kit.tube([tuple(right + kit.Vector((0, 0.05, 0.03))), tuple(tip)], 0.007, kit.steel(), is_smooth=False)
