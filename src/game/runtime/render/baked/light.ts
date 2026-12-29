@@ -45,6 +45,8 @@ export interface HallLight {
   readonly indoors: Colour;
   /** How much of the light is lamplight, from 0 by day to 1 after dark. */
   readonly lamplight: number;
+  /** How dark the sun's shadows are, from 1 by day to 0 once it has set. */
+  readonly sunlight: number;
 }
 
 /** Light under the open sky through the day, from 10:30 to 20:30; the sun sets just after 19:00. */
@@ -115,12 +117,14 @@ export function compute_hall_light(step: number): HallLight {
     outdoors[2] * by[2],
   ];
   const lamplight = ease(0.74, 0.93, share);
+  const sunlight = 1 - ease(0.7, 0.88, share);
   return {
     outdoors,
     // The shadow softens as the sun goes down and is gone at dusk.
-    shadow: mix(scaled(SHADOW_SHARE), outdoors, ease(0.7, 0.88, share)),
+    shadow: mix(scaled(SHADOW_SHARE), outdoors, 1 - sunlight),
     indoors: mix(scaled(INDOOR_SHARE), LAMPLIT, lamplight),
     lamplight,
+    sunlight,
   };
 }
 

@@ -24,9 +24,15 @@ def main() -> None:
     parser.add_argument("--sheet")
     args = parser.parse_args()
     names = [n for n in hall.PIECES if not args.names or n in args.names or n.split(".")[0] in args.names]
-    shots = [sheets.Shot(f"hall/{name}", hall.PIECES[name], layer="body" if name.split(".")[0] in hall.AFLOAT else "full") for name in names]
+    shots = []
+    for name in names:
+        kind = name.split(".")[0]
+        # The renderer fades sun shadows out at dusk, so they are pictures of their own.
+        shots.append(sheets.Shot(f"hall/{name}", hall.PIECES[name], layer="body" if kind in hall.AFLOAT | hall.STANDING else "full"))
+        if kind in hall.STANDING:
+            shots.append(sheets.Shot(f"hall/{name}.shadow", hall.PIECES[name], layer="shadow"))
     for light, is_outside in (("hall", False), ("outdoor", True)):
-        chosen = [shot for shot, name in zip(shots, names) if (name.split(".")[0] in hall.OUTSIDE) == is_outside]
+        chosen = [shot for shot in shots if (shot.key.split("/")[1].split(".")[0] in hall.OUTSIDE) == is_outside]
         if chosen:
             sheets.bake(chosen, args.ratio, args.samples, max_tiles=70, light=light)
     if args.sheet:

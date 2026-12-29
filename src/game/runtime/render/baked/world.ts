@@ -56,7 +56,13 @@ import {
   type Lamp,
 } from "./light";
 import { MotionTracks, walk_frame } from "./motion";
-import { NO_SHIFT, plan_seat_shifts, rendered_table_top, type SeatShift } from "./seating";
+import {
+  compute_wiping_shift,
+  NO_SHIFT,
+  plan_seat_shifts,
+  rendered_table_top,
+  type SeatShift,
+} from "./seating";
 import { plan_surround, SURROUND_TILES, type SurroundPlan } from "./surround";
 
 /** Depth steps between the layers of one stall, all below anything standing south of it. */
@@ -316,7 +322,21 @@ export class BakedWorldView {
         depth: DEPTH_FLOOR + piece.layer * 0.1,
       });
     }
+    const light = compute_hall_light(get_light_step(context.snapshot.elapsedMs));
+    // A little is left after dark, or everything would seem to float.
+    const shadow = { alpha: 0.12 + 0.88 * light.sunlight };
     for (const prop of this.plan.props) {
+      const shadow_key = `${prop.sprite}.shadow`;
+      if (this.art.has(shadow_key))
+        this.draw(
+          this.scenery,
+          `${prop.id}:shadow`,
+          shadow_key,
+          prop.x * TILE_SIZE,
+          prop.y * TILE_SIZE,
+          DEPTH_SHADES,
+          { ...shadow, scale: prop.scale },
+        );
       this.draw(
         this.scenery,
         prop.id,
@@ -330,6 +350,8 @@ export class BakedWorldView {
         { scale: prop.scale },
       );
     }
+    if (light.lamplight > 0)
+      for (const lamp of this.plan.lamps) this.draw_lamp_head(lamp.x, lamp.head_y, light.lamplight);
     for (const { x, y } of context.snapshot.routeGuidePoints) {
       this.draw(
         this.scenery,
@@ -341,6 +363,29 @@ export class BakedWorldView {
       );
     }
     this.scenery.sweep();
+  }
+
+  /** Lights a street lamp's head, brighter than the evening light around it. */
+  private draw_lamp_head(x: number, y: number, strength: number): void {
+    const glow = this.studio.ensure({
+      kind: "effect",
+      effect: "light-pool",
+      frame: { isHighContrast: false, isLowDetail: false },
+    });
+    for (const [name, size, alpha] of [
+      ["halo", 62, 0.55],
+      ["head", 20, 1],
+    ] as const)
+      this.scenery.draw(`lamp:${x}:${name}`, {
+        key: glow.key,
+        x: x * TILE_SIZE,
+        y: y * TILE_SIZE,
+        scale: (size / EFFECT_SIZE) * glow.scale,
+        depth: DEPTH_LIT,
+        alpha: alpha * strength,
+        tint: LAMP_TINT,
+        blend: "ADD",
+      });
   }
 
   private sync_objects(context: RenderContext): void {
@@ -640,8 +685,10 @@ export class BakedWorldView {
       const y = (position.y + 0.5) * TILE_SIZE;
       const next = customer.path[customer.pathIndex];
       const is_eating = pose === "eat";
-      if (is_new_step)
-        this.slide_guest(customer.id, is_eating ? seat_of.get(customer.id) : undefined);
+      if (is_new_step) {
+        const seat = is_eating ? seat_of.get(customer.id) : undefined;
+        this.slide_figure(customer.id, (seat && this.seat_shifts.get(seat)) || NO_SHIFT);
+      }
       const before = this.facings.get(customer.id) ?? "south";
       let facing = before;
       if (next) {
@@ -730,12 +777,12 @@ export class BakedWorldView {
       });
     }
     for (const id of [...this.facings.keys()]) if (!present.has(id)) this.facings.delete(id);
-    for (const id of [...this.slides.keys()]) if (!present.has(id)) this.slides.delete(id);
+    for (const id of [...this.slides.keys()])
+      if (!present.has(id) && !id.startsWith("crew:")) this.slides.delete(id);
   }
 
-  /** Moves a guest one step towards where their seat is drawn, or back onto the grid. */
-  private slide_guest(id: string, seat_object_id: string | undefined): void {
-    const goal = (seat_object_id && this.seat_shifts.get(seat_object_id)) || NO_SHIFT;
+  /** Moves someone one step towards where they are drawn off the grid, or back onto it. */
+  private slide_figure(id: string, goal: SeatShift): void {
     const from = this.slides.get(id)?.to ?? NO_SHIFT;
     const dx = goal.x - from.x;
     const dy = goal.y - from.y;
@@ -755,6 +802,7 @@ export class BakedWorldView {
       const id = `crew:${member.index}`;
       if (is_new_step) this.tracks.update(id, { x: member.x, y: member.y }, member.index * 0.31);
       let { facing } = member;
+      let goal = NO_SHIFT;
       if (member.activity === "wipe") {
         const x = (member.x + 0.5) * TILE_SIZE;
         const y = (member.y + 0.5) * TILE_SIZE;
@@ -767,7 +815,9 @@ export class BakedWorldView {
           is_across ? 0 : Math.sign(dy),
           facing,
         );
+        if (table.top) goal = compute_wiping_shift(table.top, x, y, is_across);
       }
+      if (is_new_step) this.slide_figure(id, goal);
       this.figures.push({
         id,
         person: crew[member.index % crew.length] ?? "crew-0",

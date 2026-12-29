@@ -841,8 +841,20 @@ def lamp_glow(colour="#ffd9a0", strength=9.0):
 
 
 def cable(x, y, z0, z1=None):
-    """A drop wire that fades out of view above the fitting."""
-    tube([(x, y, z0), (x, y, z1 or z0 + 0.35)], 0.006, mat("#2a2c2e", rough=0.6), is_smooth=False)
+    """A drop wire; without an upper end it runs up towards the cut-away roof and fades out."""
+    if z1:
+        tube([(x, y, z0), (x, y, z1)], 0.006, mat("#2a2c2e", rough=0.6), is_smooth=False)
+    else:
+        fading_rod(x, y, z0, 0.007, "#2a2c2e")
+
+
+def fading_rod(x, y, z0, radius, colour, length=1.5):
+    """A thin rod whose upper two thirds fade away, so a fitting reads as hung from above."""
+    parts = 12
+    for i in range(parts):
+        share = i / parts
+        clear = min(1.0, (1 - share) * 1.45)
+        tube([(x, y, z0 + share * length), (x, y, z0 + (share + 1 / parts) * length)], radius, mat(colour, rough=0.6, alpha=round(clear, 2)), is_smooth=False)
 
 
 @item("ceiling-tube-light", 2, 1, spins=2, band="over", light=(0, 0, 1.6))
@@ -951,14 +963,14 @@ def blades(count, length, width, colour, z=0.0, pitch=0.22):
 def ceiling_fan():
     white = mat("#e7e4da", rough=0.35, coat=0.2)
     lathe([(0, HANG - 0.05), (0.09, HANG - 0.03), (0.12, HANG + 0.03), (0.1, HANG + 0.1), (0.03, HANG + 0.14), (0, HANG + 0.14)], white)
-    cylinder((0, 0, HANG + 0.12), 0.016, 0.4, white)
+    fading_rod(0, 0, HANG + 0.12, 0.016, "#d9d6cc")
 
 
 @item("giant-ceiling-fan", 4, 4, spins=1, band="over", spinner=lambda: blades(6, 1.85, 0.2, "#c9ced0", pitch=0.16), spinner_at=(0, 0, HANG))
 def giant_ceiling_fan():
     metal = mat("#8f979b", rough=0.3, metal=0.8)
     lathe([(0, HANG - 0.06), (0.16, HANG - 0.05), (0.2, HANG), (0.2, HANG + 0.05), (0.09, HANG + 0.1), (0.07, HANG + 0.24), (0, HANG + 0.24)], metal)
-    cylinder((0, 0, HANG + 0.2), 0.03, 0.4, metal)
+    fading_rod(0, 0, HANG + 0.2, 0.03, "#8d9294")
     lathe([(0, HANG - 0.075), (0.09, HANG - 0.07), (0.1, HANG - 0.05), (0, HANG - 0.05)], mat(ORANGE, rough=0.4))
 
 

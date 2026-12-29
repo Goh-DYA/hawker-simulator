@@ -5,7 +5,11 @@
 import { describe, expect, it } from "vitest";
 
 import type { TableTop } from "@/src/game/runtime/art/furniture/tables";
-import { compute_seat_shift, NO_SHIFT } from "@/src/game/runtime/render/baked/seating";
+import {
+  compute_seat_shift,
+  compute_wiping_shift,
+  NO_SHIFT,
+} from "@/src/game/runtime/render/baked/seating";
 
 const ROUND: TableTop = {
   shape: "ellipse",
@@ -50,5 +54,20 @@ describe("compute_seat_shift", () => {
   it("never moves a seat by half a tile or more", () => {
     const shift = compute_seat_shift(ROUND, 96, -40, false);
     expect(Math.hypot(shift.x, shift.y)).toBeLessThan(24);
+  });
+});
+
+describe("compute_wiping_shift", () => {
+  it("puts a cleaner beside the seat, towards the middle of the table", () => {
+    const seat = compute_seat_shift(ROUND, 72, 24, false);
+    const cleaner = compute_wiping_shift(ROUND, 72, 24, false);
+    expect(cleaner.y).toBe(seat.y);
+    expect(cleaner.x).toBeGreaterThan(seat.x + 10);
+  });
+
+  it("still steps aside at a table one tile wide", () => {
+    const cleaner = compute_wiping_shift(SQUARE, 144, 96, true);
+    expect(Math.abs(cleaner.y)).toBeGreaterThan(10);
+    expect(cleaner.x).toBeLessThan(0);
   });
 });

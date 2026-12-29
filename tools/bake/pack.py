@@ -56,19 +56,21 @@ def group_of(kind: str, name: str) -> str:
     return "over" if item and item.band == "over" else "furniture"
 
 
-def spin_blur(image: Image.Image, x: float, y: float, ratio: float, lift: float) -> tuple[Image.Image, float, float]:
-    """Smear fan blades about their hub, as an eye or a camera sees a turning fan."""
+def spin_blur(image: Image.Image, x: float, y: float, ratio: float, lift: float, sweep: float) -> tuple[Image.Image, float, float]:
+    """Smear fan blades about their hub by ``sweep`` degrees either way, as an eye sees a turning fan."""
     reach = math.ceil(max(-x, x + image.width / ratio, -lift - y, y + image.height / ratio + lift) * ratio) + 4
     square = Image.new("RGBA", (reach * 2, reach * 2))
     square.paste(image, (round(reach + x * ratio), round(reach + (y + lift) * ratio)))
     bright = square.convert("RGBa")
     total = np.zeros((reach * 2, reach * 2, 4), np.float32)
-    turns = np.linspace(-15, 15, 31)
-    for turn in turns:
-        total += np.asarray(bright.rotate(float(turn), Image.BICUBIC)).astype(np.float32)
-    total /= len(turns)
+    turns = np.linspace(-sweep, sweep, 61)
+    # The smear is densest where the blade is and thins out smoothly to both sides.
+    weights = np.cos(turns / sweep * math.pi / 2) ** 2
+    for turn, weight in zip(turns, weights):
+        total += np.asarray(bright.rotate(float(turn), Image.BICUBIC)).astype(np.float32) * weight
+    total /= weights.sum()
     # Lift the thin smear a little, or the fan would vanish over a pale floor.
-    total *= np.minimum(1.35, 255 / np.maximum(total[..., 3:4], 1))
+    total *= np.minimum(1.6, 255 / np.maximum(total[..., 3:4], 1))
     smeared = Image.fromarray(np.clip(total, 0, 255).astype(np.uint8), "RGBa").convert("RGBA")
     return smeared, -reach / ratio, -lift - reach / ratio
 
@@ -98,10 +100,10 @@ def read_sprites() -> dict[str, dict[str, tuple[Image.Image, float, float, float
         alpha = image.getchannel("A").point(lambda a: 0 if a < 4 else a)
         image.putalpha(alpha)
         if kind in ("placeable", "stall", "hall", "prop", "dish"):
-            image = hanging_shadow(image) if name.endswith(".shadow") else soft_shadows(image)
+            image = hanging_shadow(image) if name.endswith(".shadow") and kind != "hall" else soft_shadows(image)
             alpha = image.getchannel("A")
         if name.endswith(".blades"):
-            image, x, y = spin_blur(image, x, y, ratio, furniture.HANG * 0.7 * TILE)
+            image, x, y = spin_blur(image, x, y, ratio, furniture.HANG * 0.7 * TILE, 22 if name.startswith("giant") else 52)
             alpha = image.getchannel("A")
         box = alpha.getbbox()
         if not box:

@@ -301,6 +301,9 @@ def hanging_pothos():
     for i in range(3):
         a = i * 2.09
         tube([(0.18 * math.cos(a), 0.18 * math.sin(a), z), (0, 0, z + 0.38)], 0.004, mat("#d9cdb2", rough=0.9), is_smooth=False)
+    for i in range(12):
+        # One cord up to the roof, fading out with it.
+        tube([(0, 0, z + 0.38 + i * 0.11), (0, 0, z + 0.49 + i * 0.11)], 0.005, mat("#d9cdb2", rough=0.9, alpha=round(min(1.0, (1 - i / 12) * 1.4), 2)), is_smooth=False)
     rng = random.Random(6)
     points = [(rng.gauss(0, 0.11), rng.gauss(0, 0.11), z + abs(rng.gauss(0.03, 0.05))) for _ in range(70)]
     for v in range(9):

@@ -21,6 +21,9 @@ const MAX_PULL = 22;
 /** How far a seat off a round table's middle moves sideways towards it, in world pixels. */
 const MAX_LEAN = 6;
 
+/** How far a cleaner steps to the side of the seat they clear, in world pixels. */
+const WIPING_STEP = 21;
+
 /** A drawing offset in world pixels. */
 export interface SeatShift {
   readonly x: number;
@@ -85,6 +88,28 @@ export function compute_seat_shift(
   const pull = Math.sign(towards) * Math.max(0, Math.min(MAX_PULL, gap - SITTING_REACH));
   if (pull === 0) return NO_SHIFT;
   return is_beside ? { x: pull, y: lean } : { x: lean, y: pull };
+}
+
+/**
+ * Works out where a cleaner stands to wipe a table: beside the seat rather than behind it, and
+ * close enough for the cloth to reach the top.
+ *
+ * @param top - The table's top.
+ * @param x - World x of the middle of the cleaner's tile.
+ * @param y - World y of the middle of the cleaner's tile.
+ * @param is_beside - True when they face the table from its west or east side.
+ * @returns The offset.
+ */
+export function compute_wiping_shift(
+  top: TableTop,
+  x: number,
+  y: number,
+  is_beside: boolean,
+): SeatShift {
+  const pull = compute_seat_shift(top, x, y, is_beside);
+  // Towards the table's middle, where there is table to wipe whatever its shape.
+  const side = (is_beside ? top.centreY - y : top.centreX - x) < 0 ? -1 : 1;
+  return is_beside ? { x: pull.x, y: side * WIPING_STEP } : { x: side * WIPING_STEP, y: pull.y };
 }
 
 /**

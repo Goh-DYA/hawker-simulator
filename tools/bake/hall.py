@@ -428,7 +428,8 @@ def eave():
 piece("girder.4")(lambda: truss_y(0, -BAY / 2, BAY / 2, COLUMN_Z, 0.4))
 piece("girder.2")(lambda: truss_y(0, -1, 1, COLUMN_Z, 0.4))
 
-# Pieces of the roof, whose shadow the renderer lays over the whole floor instead, and pieces that
+# Things that cast a sun shadow of their own; pieces of the roof, whose shadow the renderer lays over the whole floor instead, and pieces that
 # stand under the open sky.
+STANDING = {"tree", "palm", "shrub", "lamp", "bench", "bicycle", "bike_rack", "pylon"}
 AFLOAT = {"eave", "girder", "truss"}
-OUTSIDE = {"tree", "palm", "shrub", "lamp", "bench", "bicycle", "bike_rack", "pylon", "kerb", "lane", "inlet", "manhole", "eave"}
+OUTSIDE = STANDING | {"kerb", "lane", "inlet", "manhole", "eave"}
