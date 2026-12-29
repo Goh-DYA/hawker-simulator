@@ -316,10 +316,22 @@ def save_shade(key: str, objects: Iterable[bpy.types.Object], turn: float, ratio
 
 
 def _hide_from_camera(stands: list[bpy.types.Object]) -> None:
-    """Leave only the ground shadow of the given stands."""
-    for stand in stands:
-        for obj in stand.instance_collection.all_objects:
+    """Leave only the ground shadow of the given stands.
+
+    Scanned models are collection instances inside a stand's own collection, so the walk follows
+    instances all the way down; hiding the first level alone leaves their foliage in the picture.
+    """
+    pending = [stand.instance_collection for stand in stands]
+    seen: set[str] = set()
+    while pending:
+        collection = pending.pop()
+        if collection.name in seen:
+            continue
+        seen.add(collection.name)
+        for obj in collection.all_objects:
             obj.visible_camera = False
+            if obj.instance_collection:
+                pending.append(obj.instance_collection)
 
 
 def contact_sheet(keys: list[str], path: str, columns: int = 8, back: str = "#a9a49a", scale: float = 1.0) -> None:

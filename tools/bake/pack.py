@@ -99,6 +99,8 @@ def read_sprites() -> dict[str, dict[str, tuple[Image.Image, float, float, float
         # Alpha below this is path-tracing dust, which would only cost bytes.
         alpha = image.getchannel("A").point(lambda a: 0 if a < 4 else a)
         image.putalpha(alpha)
+        if name.endswith(".shadow"):
+            refuse_colour(image, path)
         if kind in ("placeable", "stall", "hall", "prop", "dish"):
             image = hanging_shadow(image) if name.endswith(".shadow") and kind != "hall" else soft_shadows(image)
             alpha = image.getchannel("A")
@@ -131,6 +133,18 @@ def plain_dishes() -> dict[str, str]:
     for name in food.DISHES:
         first.setdefault(name.split("~")[0], name)
     return {plain: name for plain, name in first.items() if plain != name}
+
+
+def refuse_colour(image: Image.Image, path: str) -> None:
+    """Stop the pack when a shadow picture has part of the object itself in it.
+
+    Raises:
+        ValueError: If the picture holds more than stray pixels of colour.
+    """
+    data = np.asarray(image).astype(np.int16)
+    chroma = data[..., :3].max(axis=2) - data[..., :3].min(axis=2)
+    if ((chroma > 24) & (data[..., 3] > 40)).sum() > 20:
+        raise ValueError(f"{path} should be a bare shadow but shows the object; bake it again")
 
 
 def soft_shadows(image: Image.Image) -> Image.Image:
