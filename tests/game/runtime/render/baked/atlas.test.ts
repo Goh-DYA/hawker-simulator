@@ -8,7 +8,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { DISHES, PLACEABLES, STALLS } from "@/src/content";
-import { ROTATIONS } from "@/src/game/core";
+import { ROTATIONS, type AccessPoint } from "@/src/game/core";
 import {
   bare_name,
   dish_key,
@@ -18,6 +18,7 @@ import {
 } from "@/src/game/runtime/render/baked/keys";
 import type { ArtManifest } from "@/src/game/runtime/render/baked/manifest";
 import { WALK_FRAMES } from "@/src/game/runtime/render/baked/motion";
+import { plan_surround } from "@/src/game/runtime/render/baked/surround";
 
 const ART = path.resolve("public/art");
 const manifest = JSON.parse(readFileSync(path.join(ART, "atlas.json"), "utf8")) as ArtManifest;
@@ -33,6 +34,18 @@ describe("the committed art", () => {
       ...Object.values(manifest.ground),
     ];
     expect(pages.filter((page) => !existsSync(path.join(ART, "pages", page)))).toEqual([]);
+  });
+
+  it("has every piece of the building and the street, and a sun shadow for what stands outside", () => {
+    const { props } = plan_surround({ width: 32, height: 20 }, [
+      { id: "entrance-1", kind: "entrance", position: { x: 0, y: 7 } },
+      { id: "exit-1", kind: "exit", position: { x: 31, y: 7 } },
+      { id: "entrance-2", kind: "entrance", position: { x: 9, y: 0 } },
+      { id: "exit-2", kind: "exit", position: { x: 9, y: 19 } },
+    ] as AccessPoint[]);
+    const sprites = props.map(({ sprite }) => sprite);
+    const shaded = sprites.filter((sprite) => /tree|palm|shrub|lamp|bench|bike|pylon/.test(sprite));
+    expect(missing([...sprites, ...shaded.map((sprite) => `${sprite}.shadow`)])).toEqual([]);
   });
 
   it("shows every stall from all sides, open, shut and lit", () => {

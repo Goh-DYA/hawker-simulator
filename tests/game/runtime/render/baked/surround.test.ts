@@ -125,7 +125,7 @@ describe("plan_surround", () => {
   it("keeps trees off the footpaths that lead to the gates", () => {
     const map = SIZES[2]!;
     const { props } = plan_surround(map, gates_for(map.width));
-    const trees = props.filter(({ sprite }) => sprite.startsWith("hall/tree"));
+    const trees = props.filter(({ sprite }) => /^hall\/(tree|palm)/.test(sprite));
     const beside = trees.filter(({ x }) => x < 0 || x > map.width);
     for (const { y } of beside) expect(Math.abs(y - 7.5)).toBeGreaterThan(2);
   });
@@ -133,12 +133,29 @@ describe("plan_surround", () => {
   it("keeps trees, shrubs and street furniture outside the hall", () => {
     const map = SIZES[1]!;
     const planted = plan_surround(map, gates_for(map.width)).props.filter(({ sprite }) =>
-      /tree|shrub|lamp|bench|bicycle|pylon/.test(sprite),
+      /tree|palm|shrub|lamp|bench|bike|pylon/.test(sprite),
     );
     expect(planted.length).toBeGreaterThan(8);
     for (const { x, y } of planted) {
       const is_inside = x > 0 && x < map.width && y > 0 && y < map.height;
       expect(is_inside).toBe(false);
+    }
+  });
+
+  it("never plants two trees of one kind and size next to each other", () => {
+    const { props } = plan_surround(SIZES[2]!, gates_for(32));
+    const row = props.filter(({ id }) => id.startsWith("tree:n:"));
+    row.slice(1).forEach((tree, index) => {
+      expect(`${tree.sprite}@${tree.scale}`).not.toBe(`${row[index]?.sprite}@${row[index]?.scale}`);
+    });
+  });
+
+  it("lights the ground under every street lamp and its own lantern above it", () => {
+    const { props, lamps } = plan_surround(SIZES[0]!, gates_for(24));
+    expect(lamps).toHaveLength(props.filter(({ sprite }) => sprite === "hall/lamp").length);
+    for (const { y, head_y } of lamps) {
+      expect(y).toBeGreaterThan(SIZES[0]!.height + 1);
+      expect(head_y).toBeLessThan(y - 2);
     }
   });
 });

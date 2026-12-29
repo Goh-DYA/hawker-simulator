@@ -24,10 +24,8 @@ const ROAD_TILES = 6;
 /** Tiles of footpath on the far side of the street. */
 const FAR_PATH_TILES = 2;
 
-/** How far a street lamp's head reaches out over the road, in tiles. */
-const LAMP_REACH = 1.07;
-/** How much higher than that spot the head is drawn, in tiles. */
-const LAMP_LIFT = 2.95;
+/** How much higher than its foot a street lamp's lantern is drawn, in tiles. */
+const LAMP_LIFT = 2.25;
 /** Radius of the light under a street lamp, in tiles. */
 const LAMP_RADIUS = 3.6;
 /** The trees, in the order they are planted: no two neighbours alike. */
@@ -74,7 +72,7 @@ export interface Prop {
 export interface SurroundPlan {
   readonly ground: readonly GroundPiece[];
   readonly props: readonly Prop[];
-  /** Where the street lamps' light falls and where their heads hang on screen, in tiles. */
+  /** Where the street lamps' light falls and where their lanterns are drawn on screen, in tiles. */
   readonly lamps: readonly {
     readonly x: number;
     readonly y: number;
@@ -287,9 +285,9 @@ export function plan_surround(
     .filter(({ sprite }) => sprite === "hall/lamp")
     .map(({ x, y }) => ({
       x,
-      y: y + LAMP_REACH,
+      y,
       radius: LAMP_RADIUS,
-      head_y: y + LAMP_REACH - LAMP_LIFT,
+      head_y: y - LAMP_LIFT,
     }));
   return { ground, props, lamps };
 }
