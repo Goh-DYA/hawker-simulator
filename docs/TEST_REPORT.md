@@ -1,12 +1,29 @@
 # Test Report
 
-Report date: 2026-11-02
-Build/commit: Content `1.8.0` working source; working source validated with Node.js `v22.22.0`; commit/publication record pending
+Report date: 2026-12-29
+Build/commit: Content `1.8.0` working source with the rendered art; working source validated with Node.js `v22.24.0`; commit/publication record pending
 Release verdict: **NO-GO pending exact-production browser/offline QA and required human reviews**
 
 This document owns the dated test and gate evidence; other documents link here instead of restating results (see the [documentation index](README.md)). Release blockers are listed in [KNOWN_ISSUES.md](KNOWN_ISSUES.md), and content counts in [CONTENT_CATALOGUE.md](design/CONTENT_CATALOGUE.md#roster-counts).
 
 Scope note: this report records the content `1.8.0` working-source gate, retains the content `1.7.0`, `1.6.0`, `1.5.0`, `1.4.0` and `1.3.0` gates as previous records, and retains the earlier content `1.2.0` evidence below as a labelled historical baseline. Working-source builds and a targeted development-browser pass are not exact-production, offline, performance, or human-review evidence.
+
+## Rendered-art validation
+
+The hall, stalls, furniture, food and people are drawn from sprites rendered in 3D ([ADR 0011](decisions/0011-rendered-sprite-art.md)). Content, saves and the simulation are unchanged.
+
+| Check | Result |
+|---|---|
+| Date and Node.js version | 2026-12-29, Node.js `v22.24.0` (Linux) |
+| `npm run test:release` | **Pass**: typecheck, lint with no warnings, 120 Vitest files / 1,576 tests (1 skipped: the gallery-fixture generator), Vinext build, 2 rendered-output/offline-shell assertions |
+| `npm run validate:content` | **Pass** (17 tests) |
+| `npm run build:vercel` (native Next.js Vercel build) | **Pass on the second run**. The first run compiled, then Next.js 16.4.3 exited with an error to announce its own security advisories |
+| `npm audit --omit=dev --audit-level=high` | **Pass**, with two moderate findings: `next` 16.4.3 (fixed in 16.5.3) and the `semver` inside `sharp` |
+| Service-worker build ID (Linux build) | `40c3f18fcf5a` |
+| `benchmark-80-agents` mean and p95 per fixed step | 0.087 ms and 0.082 ms |
+| Size of `public/art/` | 19.8 MB in 72 sprite groups; the first pages load before the hall opens and the rest follow in the background |
+
+A development-browser pass (Chromium with a software renderer) looked at the small and the full-size hall at midday, dusk and night, at 1x and 2x pixel density, and at a phone-sized viewport; played the tutorial, building and an open centre; and compared bursts of 40 consecutive frames for flicker. The only abrupt change found was a guest turning a quarter in one frame. That renderer ran at 3 to 15 frames a second, which says nothing about real hardware: the frame rate on a graphics card or a phone, the memory the art takes there, and offline play with the art remain unmeasured, and no person has reviewed the art.
 
 ## Content `1.8.0` working-source validation
 
