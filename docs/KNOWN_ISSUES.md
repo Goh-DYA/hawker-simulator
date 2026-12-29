@@ -171,6 +171,12 @@ These defects were confirmed during the 2026-10 structural refactor and delibera
 These items were recorded during the 2026-10 structural refactor and left for separate changes.
 
 - **TD-50: per-frame and per-tick recomputation of layout-only data.** The HUD runs a path search for every entrance-exit pair each frame, and number formatters are rebuilt per call. This is within budget today; caching it needs a browser benchmark first, because a wrong cache key causes visible regressions.
+- **Rendered-art follow-ups ([ADR 0011](decisions/0011-rendered-sprite-art.md)).**
+  - People are rendered in four directions, so they turn a quarter in one frame at a corner, and the simulation lets guests walk through each other in a crowd.
+  - Sprites hold 96 pixels a tile, so the closest zoom on a high-density screen shows them slightly soft.
+  - Signs are in English only, because Chinese, Malay and Tamil sign copy needs a named reviewer ([CULTURAL_REVIEW.md](release/CULTURAL_REVIEW.md)).
+  - Things hung from the roof are drawn over guests and can cover someone standing behind them on screen.
+  - The frame rate has been measured only with a software renderer, never on a real phone or graphics card.
 - **Painted-art follow-ups, for the fallback and high-contrast view ([ADR 0005](decisions/0005-painted-sprite-rendering.md)).**
   - A diner always faces the table, so a chair the player left facing away from its table seats its diner backwards; auto-orienting chairs or showing the facing more clearly in the placement ghost is undecided.
   - Hung signs, panels and lights draw above guests, so a guest standing under one is partly covered by it; the 16 px overhang leaves no room to hang them higher.
