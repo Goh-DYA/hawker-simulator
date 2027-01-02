@@ -97,7 +97,7 @@ export class OverlayView {
     const graphics = this.graphics;
     graphics.clear();
     if (this.floor !== graphics) this.floor.clear();
-    if (this.is_rendered(context)) {
+    if (this.art) {
       this.draw_floor_tape(context);
       this.draw_waiting(context);
     } else {
@@ -114,13 +114,7 @@ export class OverlayView {
   destroy(): void {
     if (this.floor !== this.graphics) this.floor.destroy();
     this.graphics.destroy();
-    this.ghost?.destroy();
-    this.ghost = undefined;
-  }
-
-  /** Tells whether the hall under the overlay is drawn from rendered art. */
-  private is_rendered(context: OverlayContext): boolean {
-    return this.art !== undefined && !context.frame.isHighContrast;
+    this.drop_ghost();
   }
 
   /** Marks queues as yellow tape on the floor with a bar where each guest stands. */
@@ -395,12 +389,18 @@ export class OverlayView {
             alpha: result.valid ? 0.78 : 0.55,
             tint: result.valid ? 0xffffff : 0xffb3a3,
           };
-          const rendered = context.frame.isHighContrast ? undefined : this.rendered_ghost(candidate, visual.category === "stall");
-          if (rendered) {
-            const x = bounds.centreX + rendered.x;
-            const y = bounds.centreY + rendered.y;
-            this.ghost ??= new SpriteSlot(this.createImage(x, y, rendered.key, rendered.frame));
-            this.ghost.apply({ ...ghost_look, key: rendered.key, frame: rendered.frame, x, y, scale: rendered.scale });
+          if (this.art) {
+            const sprite = this.find_ghost_sprite(this.art, candidate, visual.category === "stall");
+            // While its picture loads, the outline alone shows where the object would stand.
+            if (!sprite) {
+              this.drop_ghost();
+              return;
+            }
+            const { key, frame: sprite_frame, scale } = sprite;
+            const x = bounds.centreX + sprite.x;
+            const y = bounds.centreY + sprite.y;
+            this.ghost ??= new SpriteSlot(this.createImage(x, y, key, sprite_frame));
+            this.ghost.apply({ ...ghost_look, key, frame: sprite_frame, x, y, scale });
             return;
           }
           const { width, height } = definition.footprint;
@@ -495,7 +495,7 @@ export class OverlayView {
           (hoverTile.y + 1) * TILE_SIZE - 14,
         );
       }
-    } else if (this.is_rendered(context)) {
+    } else if (this.art) {
       // A quiet outline on the floor, once the pointer or the keyboard has chosen a tile.
       this.first_hover ??= hoverTile;
       if (hoverTile !== this.first_hover) {
@@ -524,16 +524,26 @@ export class OverlayView {
         7,
       );
     }
-    if (!ghostShown) this.ghost?.hide();
+    if (ghostShown) return;
+    // The art library may let go of a picture nobody draws, so a rendered ghost is never kept.
+    if (this.art) this.drop_ghost();
+    else this.ghost?.hide();
   }
 
-  /** Finds the rendered sprite of the object being placed, if there is rendered art. */
-  private rendered_ghost(candidate: PlacedObject, is_stall: boolean): ArtSprite | undefined {
-    const { art } = this;
-    if (!art) return undefined;
-    const { definitionId, rotation } = candidate;
-    const key = is_stall ? stall_key(definitionId, rotation) : placeable_key(art.manifest, definitionId, rotation);
-    return art.sprite(key) ?? art.sprite(`${key}.0`);
+  private drop_ghost(): void {
+    this.ghost?.destroy();
+    this.ghost = undefined;
+  }
+
+  /** Finds the rendered sprite of the object being placed; a moving item shows its first drawing. */
+  private find_ghost_sprite(
+    art: ArtLibrary,
+    { definitionId, rotation }: PlacedObject,
+    is_stall: boolean,
+  ): ArtSprite | undefined {
+    if (is_stall) return art.sprite(stall_key(definitionId, rotation));
+    const key = placeable_key(art.manifest, definitionId, rotation);
+    return art.sprite(art.has(key) ? key : `${key}.0`);
   }
 
   private draw_debug(context: OverlayContext): void {

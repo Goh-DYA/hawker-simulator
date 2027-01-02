@@ -1,9 +1,12 @@
 /**
- * Starts the rendered art: fetches the manifest and the pages the first picture needs, and names
- * the thumbnails the menus show.
+ * Starts the rendered art: fetches the manifest and the pages the first picture needs, keeps
+ * trying in the background when that fails, and finds the thumbnails the menus show.
  */
-import { bare_name, guest_name } from "./keys";
-import { ArtLibrary, type ImageLoader } from "./library";
+import { ART_MANIFEST_NAME } from "@/src/config/art";
+import type { PlacedObject } from "@/src/game/core";
+
+import { bare_name, guest_name, person_group, stall_group } from "./keys";
+import { ArtLibrary, get_retry_delay, load_half_page, load_page, type PageLoader } from "./library";
 import type { ArtManifest } from "./manifest";
 
 /** Groups every hall needs. */
@@ -20,68 +23,172 @@ const SHARED_GROUPS = [
   "ground:asphalt",
   "ground:pavers",
 ];
+/** Guests whose sprites load before the hall is shown. */
+const FIRST_GUESTS = 4;
+
+/** A stall in the hall: what it is and which side faces the viewer. */
+export type OpeningStall = Pick<PlacedObject, "definitionId" | "rotation">;
+
+/** What the art needs to know to load. */
+export interface ArtSourceOptions {
+  /** Folder the art is served from. */
+  readonly base_url: string;
+  /** Load every page at half size, for devices with little graphics memory. */
+  readonly is_half_size: boolean;
+  /** @returns The stalls standing in the hall. */
+  get_stalls(): readonly OpeningStall[];
+  /** Called once, when the hall can be drawn from the art. */
+  on_ready(): void;
+  /** Page loader, for tests. */
+  readonly loader?: PageLoader;
+}
+
+/** Rendered art that is loading or has loaded. */
+export interface ArtSource {
+  /** @returns The library, once it holds everything the opening picture needs. */
+  get_library(): ArtLibrary | undefined;
+  /** @returns The manifest, once it has been fetched. */
+  get_manifest(): ArtManifest | undefined;
+  /**
+   * Starts loading, unless that has been done.
+   *
+   * @returns A promise that settles after the first try, whether or not it worked.
+   */
+  start(): Promise<void>;
+  /** Gives up loading, when the runtime is destroyed. */
+  stop(): void;
+}
 
 /**
- * Loads the library and everything the opening view shows, then keeps filling it in the
- * background.
+ * Sets up the rendered art without loading anything yet.
+ *
+ * @param options - Where the art is and who wants to hear about it.
+ * @returns The source.
+ */
+export function create_art_source(options: ArtSourceOptions): ArtSource {
+  const { base_url, is_half_size, get_stalls, on_ready } = options;
+  const loader = options.loader ?? (is_half_size ? load_half_page : load_page);
+  const abort = new AbortController();
+  let manifest: ArtManifest | undefined;
+  let library: ArtLibrary | undefined;
+  let is_ready = false;
+  let first_try: Promise<void> | undefined;
+  let retry: ReturnType<typeof setTimeout> | undefined;
+
+  /** Loads what is still missing; a later try keeps whatever an earlier one brought in. */
+  async function load_opening(): Promise<void> {
+    manifest ??= await fetch_manifest(base_url, abort.signal);
+    library ??= new ArtLibrary(manifest, base_url, { loader, page_scale: is_half_size ? 0.5 : 1 });
+    await library.preload(get_opening_groups(manifest, get_stalls()));
+  }
+
+  async function attempt(failures: number): Promise<void> {
+    try {
+      await load_opening();
+    } catch (error) {
+      if (abort.signal.aborted) return;
+      if (failures === 0) {
+        console.warn("[art] the rendered hall is unavailable and will be tried again", error);
+      }
+      retry = setTimeout(() => void attempt(failures + 1), get_retry_delay(failures + 1));
+      return;
+    }
+    if (abort.signal.aborted) return;
+    is_ready = true;
+    on_ready();
+  }
+
+  return {
+    get_library: () => (is_ready ? library : undefined),
+    get_manifest: () => manifest,
+    start: () => (first_try ??= attempt(0)),
+    stop() {
+      abort.abort();
+      clearTimeout(retry);
+      library?.detach();
+    },
+  };
+}
+
+/**
+ * Fetches the manifest.
  *
  * @param base_url - Folder the art is served from.
- * @param stall_ids - Content IDs of the stalls standing in the hall.
- * @param loader - Image loader, for tests.
- * @returns The library, ready to draw the hall.
- * @throws {Error} When the manifest or one of the first pages cannot be loaded.
+ * @param signal - Aborts the request.
+ * @returns The manifest.
+ * @throws {Error} When the server does not answer with it.
  */
-export async function load_art(
-  base_url: string,
-  stall_ids: readonly string[],
-  loader?: ImageLoader,
-): Promise<ArtLibrary> {
-  const response = await fetch(`${base_url}/atlas.json`);
+async function fetch_manifest(base_url: string, signal: AbortSignal): Promise<ArtManifest> {
+  const response = await fetch(`${base_url}/${ART_MANIFEST_NAME}`, { signal });
   if (!response.ok) throw new Error(`The art manifest answered ${response.status}`);
-  const manifest = (await response.json()) as ArtManifest;
-  const library = new ArtLibrary(manifest, base_url, loader);
-  const stalls = stall_ids.map(bare_name);
+  return (await response.json()) as ArtManifest;
+}
+
+/**
+ * Lists the groups the opening picture shows.
+ *
+ * @param manifest - The packed manifest.
+ * @param stalls - The stalls standing in the hall.
+ * @returns The group names.
+ */
+export function get_opening_groups(
+  manifest: ArtManifest,
+  stalls: readonly OpeningStall[],
+): string[] {
   // The simulation numbers its guests, so the first faces through the gate are known.
-  const first_guests = Array.from({ length: 4 }, (_, index) =>
+  const first_guests = Array.from({ length: FIRST_GUESTS }, (_, index) =>
     guest_name(manifest, `customer-${index + 1}`),
   );
-  await library.preload([
+  const vendors = stalls.map(({ definitionId }) => bare_name(definitionId));
+  const people = [...vendors, ...manifest.crew.slice(0, 1), ...first_guests];
+  return [
     ...SHARED_GROUPS,
-    ...stalls.map((name) => `stall-${name}`),
-    ...[...stalls, ...manifest.crew.slice(0, 1), ...first_guests].map((name) => `person-${name}`),
-  ]);
-  void library.load_rest();
-  return library;
+    ...stalls.map(({ definitionId, rotation }) => stall_group(definitionId, rotation)),
+    ...people.map(person_group),
+  ];
 }
 
 /**
- * Names the thumbnail of a buildable item or stall.
+ * Finds the thumbnail of a buildable item or stall.
  *
  * @param base_url - Folder the art is served from.
+ * @param manifest - The packed manifest.
  * @param definition_id - The content ID.
- * @returns The image address.
+ * @returns The image address, or undefined when the art has no picture of it.
  */
-export function definition_thumbnail(base_url: string, definition_id: string): string {
+export function definition_thumbnail(
+  base_url: string,
+  manifest: ArtManifest,
+  definition_id: string,
+): string | undefined {
   const name = definition_id.startsWith("stall.") ? definition_id : bare_name(definition_id);
-  return `${base_url}/thumb/${name}.webp`;
+  return thumbnail_url(base_url, manifest, name);
 }
 
 /**
- * Names the thumbnail of a dish as one of its variants serves it.
+ * Finds the thumbnail of a dish as one of its variants serves it.
  *
  * @param base_url - Folder the art is served from.
- * @param library - The library, which knows the variants that look different.
+ * @param manifest - The packed manifest, which knows the variants that look different.
  * @param dish_id - The dish.
  * @param variant_id - The variant, if any.
- * @returns The image address.
+ * @returns The image address, or undefined when the art has no picture of it.
  */
 export function dish_thumbnail(
   base_url: string,
-  library: ArtLibrary,
+  manifest: ArtManifest,
   dish_id: string,
   variant_id: string | undefined,
-): string {
-  const name = bare_name(dish_id);
-  const has_variant = variant_id !== undefined && library.has(`dish/${name}~${variant_id}.0`);
-  return `${base_url}/thumb/dish.${name}${has_variant ? `--${variant_id}` : ""}.webp`;
+): string | undefined {
+  const name = `dish.${bare_name(dish_id)}`;
+  return (
+    thumbnail_url(base_url, manifest, `${name}--${variant_id}`) ??
+    thumbnail_url(base_url, manifest, name)
+  );
+}
+
+/** Turns a thumbnail's name into its address. */
+function thumbnail_url(base_url: string, manifest: ArtManifest, name: string): string | undefined {
+  const file = manifest.thumbs[name];
+  return file && `${base_url}/thumb/${file}`;
 }

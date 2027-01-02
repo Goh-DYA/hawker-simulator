@@ -8,6 +8,13 @@ import type { StallVendorActivity } from "../visuals/vendor";
 
 const DEFAULT_DISPLAY_DISH_LIMIT = 4;
 
+/** What a stall's vendor is doing, and the order they are cooking when there is one. */
+export interface StallServiceVisualState {
+  readonly activity: StallVendorActivity;
+  readonly preparingDishId?: string;
+  readonly preparingVariantId?: string;
+}
+
 /**
  * Selects the active dishes that may be represented as props on a stall.
  * The catalogue order is used only as a safe fallback when no active ID is valid.
@@ -58,11 +65,7 @@ export function displayDishIdsForStall(
 export function stallServiceVisualState(
   snapshot: GameSnapshot,
   objectId: string,
-): {
-  readonly activity: StallVendorActivity;
-  readonly preparingDishId?: string;
-  readonly preparingVariantId?: string;
-} {
+): StallServiceVisualState {
   const preparing = snapshot.customers.find(
     (customer) =>
       customer.targetStallId === objectId &&

@@ -476,14 +476,14 @@ export interface RuntimeController {
   /** Buys the next mastery upgrade for a stall definition; false when rejected. */
   upgradeStall(definitionId: string): boolean;
   /**
-   * Paints the thumbnail of a buildable definition (a placeable or a stall) with the world's own
-   * painters and returns it as a PNG data URL; undefined before the scene exists or for an unknown
-   * definition.
+   * Finds the thumbnail of a buildable definition (a placeable or a stall) in the look the hall has
+   * now: the address of a rendered picture, or a PNG data URL from the canvas painters. Undefined
+   * for an unknown definition, and before the painters' scene exists.
    */
   renderPreview(definitionId: string): string | undefined;
   /**
-   * Paints a dish serving, with the given variant or the dish's active variant, as a PNG data
-   * URL; undefined before the scene exists or for an unknown dish.
+   * Finds the thumbnail of a dish serving, with the given variant or the dish's active variant, in
+   * the same way as {@link renderPreview}; undefined for an unknown dish as well.
    */
   renderDishPreview(dishId: string, variantId?: string): string | undefined;
 }
@@ -502,10 +502,15 @@ export interface RuntimeOptions {
    */
   createWorldSeed?: () => number;
   /**
-   * Folder the rendered art is served from. Without it, or when it cannot be loaded, the hall is
-   * drawn by the canvas painters.
+   * Folder the rendered art is served from. Without it, and until it has loaded, the hall is drawn
+   * by the canvas painters.
    */
   artBaseUrl?: string;
+  /**
+   * Called when the rendered art takes over from the painters, so that thumbnails painted until then
+   * can be asked for again. It may be called before `createHawkerRuntime` returns.
+   */
+  onArtReady?(): void;
   onSnapshot(snapshot: RuntimeSnapshot): void;
   onEvent(event: RuntimeEvent): void;
   onPersistentChange(state: unknown): void;

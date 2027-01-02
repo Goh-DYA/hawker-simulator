@@ -85,6 +85,27 @@ export function person_key(person: string, facing: Facing, pose: string): string
   return `person/${person}/${facing}-${pose}`;
 }
 
+/**
+ * Names the group of pages one side of a stall loads with.
+ *
+ * @param definition_id - The stall content ID.
+ * @param rotation - The way the stall is turned.
+ * @returns The group name.
+ */
+export function stall_group(definition_id: string, rotation: Rotation): string {
+  return `stall-${bare_name(definition_id)}-${rotation}`;
+}
+
+/**
+ * Names the group of pages a person's sprites load with.
+ *
+ * @param person - The rendered person.
+ * @returns The group name.
+ */
+export function person_group(person: string): string {
+  return `person-${person}`;
+}
+
 /** How far along the cast each new guest is from the last; sharing no factor with its size. */
 const CAST_STRIDE = 7;
 
@@ -94,7 +115,7 @@ const CAST_STRIDE = 7;
  *
  * Guests are numbered as they arrive, so the choice walks the cast in even strides: everyone in
  * the cast comes in once before anyone comes in again, and lookalikes are rarely in sight of each
- * other. A hash would seat three of the same person at one table every few minutes.
+ * other. A hash would often seat the same person twice at one table.
  *
  * @param manifest - The art manifest, which lists the guests.
  * @param customer_id - The guest.

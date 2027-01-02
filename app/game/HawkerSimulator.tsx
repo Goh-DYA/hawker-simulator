@@ -291,6 +291,7 @@ export function HawkerSimulator() {
     controllerRef,
     audioRef,
     isLoading: loading,
+    isArtReady,
     loadingError,
   } = useHawkerRuntime({
     hostRef: gameHostRef,
@@ -954,7 +955,7 @@ export function HawkerSimulator() {
     controllerRef,
     !loading && loadingError === undefined,
     previewRequests,
-    settings.highContrast ? "high-contrast" : "standard",
+    settings.highContrast ? "high-contrast" : isArtReady ? "rendered" : "painted",
   );
 
   useEffect(() => {

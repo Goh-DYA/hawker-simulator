@@ -64,6 +64,8 @@ export interface Prop {
   readonly y: number;
   /** Tile row it sorts at; its own `y` when absent. */
   readonly sort_y?: number;
+  /** For a piece that lies flat on the ground: the paving, or the ironwork set into it. */
+  readonly flat?: "paving" | "ironwork";
   /** Size compared with the rendered model; 1 when absent. */
   readonly scale?: number;
 }
@@ -268,17 +270,23 @@ export function plan_surround(
     const middle = x + BAY / 2;
     const lane_y = kerb_y + ROAD_TILES / 2;
     props.push(
-      { id: `kerb:${x}`, sprite: "hall/kerb", x: middle, y: kerb_y, sort_y: -100 },
-      { id: `lane:${x}`, sprite: "hall/lane", x: middle, y: lane_y, sort_y: -100 },
-      { id: `far:${x}`, sprite: "hall/kerb.far", x: middle, y: far_kerb_y, sort_y: -100 },
+      { id: `kerb:${x}`, sprite: "hall/kerb", x: middle, y: kerb_y, flat: "paving" },
+      { id: `lane:${x}`, sprite: "hall/lane", x: middle, y: lane_y, flat: "paving" },
+      { id: `far:${x}`, sprite: "hall/kerb.far", x: middle, y: far_kerb_y, flat: "paving" },
     );
   }
   for (let x = -far + 5, index = 0; x < width + far; x += 9, index += 1) {
-    props.push({ id: `inlet:${index}`, sprite: "hall/inlet", x, y: kerb_y + 0.42, sort_y: -99 });
+    props.push({
+      id: `inlet:${index}`,
+      sprite: "hall/inlet",
+      x,
+      y: kerb_y + 0.42,
+      flat: "ironwork",
+    });
   }
   props.push(
-    { id: "manhole:0", sprite: "hall/manhole", x: width * 0.3, y: kerb_y + 1.6, sort_y: -99 },
-    { id: "manhole:1", sprite: "hall/manhole", x: width * 0.86, y: kerb_y + 4.3, sort_y: -99 },
+    { id: "manhole:0", sprite: "hall/manhole", x: width * 0.3, y: kerb_y + 1.6, flat: "ironwork" },
+    { id: "manhole:1", sprite: "hall/manhole", x: width * 0.86, y: kerb_y + 4.3, flat: "ironwork" },
   );
   props.push(...plan_planting(width, height, gates));
   const lamps = props

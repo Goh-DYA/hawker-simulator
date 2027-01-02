@@ -3,7 +3,7 @@
  *
  * Phaser is imported dynamically by the runtime root, so the scene class is built at run time
  * from the namespace it is handed (`create_scene_class`). The scene owns only presentation
- * state: the texture studio, the retained world and overlay views, the label pool, the
+ * state: the texture studio, the views of the current look (world, overlay and labels), the
  * drag-to-pan gesture, the frame clock and the last tick it drew. Everything about the game
  * itself comes through {@link SceneBindings}: the root steps the simulation, handles tiles and
  * keys, and builds the render context. Phaser is imported as a type only.
@@ -91,6 +91,15 @@ export function get_render_scale(settings: Pick<RuntimeSettings, "quality">): nu
   return settings.quality === "standard" ? Math.min(MAX_RENDER_SCALE, Math.max(1, density)) : 1;
 }
 
+/** What draws one look of the hall, built together and replaced together. */
+interface SceneViews {
+  /** The rendered art the hall is drawn from; undefined when the painters draw it. */
+  readonly art: ArtLibrary | undefined;
+  readonly world: WorldView | BakedWorldView;
+  readonly overlay: OverlayView;
+  readonly labels: LabelPool;
+}
+
 /** The root's side of the scene: the game state and actions the scene delegates to. */
 export interface SceneBindings {
   /** The game's host element: focused on pointer down, and keys count only while focus is inside. */
@@ -136,8 +145,11 @@ export interface SceneBindings {
   getRenderContext(addLabel: LabelSink): OverlayContext;
   /** @returns How far real time is between the last simulation step and the next, from 0 to 1. */
   getStepFraction(): number;
-  /** The rendered art, when it loaded; the canvas painters draw the hall without it. */
-  readonly art?: ArtLibrary;
+  /**
+   * @returns The rendered art to draw the hall from now, or undefined for the canvas painters: while
+   * the art is loading, when it is unavailable and in the high-contrast view.
+   */
+  getArt(): ArtLibrary | undefined;
   /**
    * Pushes a HUD snapshot.
    *
@@ -168,10 +180,8 @@ export function create_scene_class(
   const render_scale = get_render_scale(settings);
   return class HawkerScene extends phaser.Scene {
     private studio?: TextureStudio;
-    private world?: WorldView | BakedWorldView;
-    private surface?: WorldSceneSurface;
-    private overlay?: OverlayView;
-    private labels?: LabelPool;
+    private views?: SceneViews;
+    private is_following_size = false;
     private dragged = false;
     private dragOrigin = { x: 0, y: 0 };
     private cameraOrigin = { x: 0, y: 0 };
@@ -188,35 +198,14 @@ export function create_scene_class(
         this.textures,
         settings.quality === "standard" ? STANDARD_PIXEL_RATIO : LOWER_END_PIXEL_RATIO,
       );
-      this.labels = new LabelPool((x, y, text, colourValue) =>
-        this.add.text(x, y, text, {
-          ...(bindings.art ? RENDERED_LABEL_STYLE : LABEL_STYLE),
-          color: colourValue,
-        }),
-      );
-      const surface: WorldSceneSurface = {
-        add: {
-          image: (x: number, y: number, key: string, frame?: string) => this.add.image(x, y, key, frame),
-          graphics: () => this.add.graphics(),
-        },
-      };
-      this.surface = surface;
-      bindings.art?.attach(this.textures, () => this.render(true));
-      this.world = this.create_world(surface, false);
-      this.overlay = new OverlayView(surface, this.studio, bindings.art);
+      this.views = this.create_views(this.studio);
       // The leading constant lets Vite drop this developer-only hook from production builds.
       if (!IS_PRODUCTION_BUILD && has_dev_query_flag("debug")) {
         (globalThis as { __hawkerScene?: unknown }).__hawkerScene = this;
       }
       this.syncWorldBounds(true);
       this.cameras.main.setZoom(CAMERA_INITIAL_ZOOM * render_scale);
-      if (bindings.art) {
-        const refit = () => this.set_zoom(this.cameras.main.zoom / render_scale);
-        refit();
-        this.syncWorldBounds(true);
-        this.scale.on("resize", refit);
-        this.events.once("shutdown", () => this.scale.off("resize", refit));
-      }
+      if (this.views.art) this.syncWorldBounds(true);
       this.input.on("pointermove", (pointer: Phaser.Input.Pointer) => {
         const camera = this.cameras.main;
         const worldPoint = camera.getWorldPoint(pointer.x, pointer.y);
@@ -276,13 +265,36 @@ export function create_scene_class(
       bindings.emitHud(true);
     }
 
-    /** Builds the view for the picture wanted: rendered art, or painters for high contrast. */
-    create_world(surface: WorldSceneSurface, is_high_contrast: boolean): WorldView | BakedWorldView {
-      const studio = this.studio as TextureStudio;
-      const labels = this.labels as LabelPool;
-      return bindings.art && !is_high_contrast
-        ? new BakedWorldView(surface, bindings.art, studio, labels)
+    /** Builds the views for the look wanted now: rendered art, or the painters without it. */
+    create_views(studio: TextureStudio): SceneViews {
+      const art = bindings.getArt();
+      const label_style = art ? RENDERED_LABEL_STYLE : LABEL_STYLE;
+      const labels = new LabelPool((x, y, text, colourValue) =>
+        this.add.text(x, y, text, { ...label_style, color: colourValue }),
+      );
+      const surface: WorldSceneSurface = {
+        add: {
+          image: (x: number, y: number, key: string, frame?: string) => this.add.image(x, y, key, frame),
+          graphics: () => this.add.graphics(),
+        },
+      };
+      if (art) {
+        art.attach(this.textures, () => this.render(true));
+        this.follow_size();
+      }
+      const world = art
+        ? new BakedWorldView(surface, art, studio, labels)
         : new WorldView(surface, studio, labels);
+      return { art, world, overlay: new OverlayView(surface, studio, art), labels };
+    }
+
+    /** Keeps the rendered scenery filling the window when its size changes. */
+    follow_size() {
+      if (this.is_following_size) return;
+      this.is_following_size = true;
+      const refit = () => this.syncWorldBounds();
+      this.scale.on("resize", refit);
+      this.events.once("shutdown", () => this.scale.off("resize", refit));
     }
 
     zoom_by(delta: number) {
@@ -293,28 +305,38 @@ export function create_scene_class(
     /** Sets the zoom within its limits, and never so far out that the scenery's edge shows. */
     set_zoom(zoom: number) {
       const camera = this.cameras.main;
-      const fill = bindings.art
+      const is_rendered = this.views?.art !== undefined;
+      const fill = is_rendered
         ? get_fill_zoom(bindings.getMap(), camera.width / render_scale, camera.height / render_scale)
         : 0;
       const smallest = Math.min(Math.max(CAMERA_MIN_ZOOM, fill), CAMERA_MAX_ZOOM);
       camera.setZoom(phaser.Math.Clamp(zoom, smallest, CAMERA_MAX_ZOOM) * render_scale);
-      if (bindings.art) this.syncWorldBounds();
+      if (is_rendered) this.set_bounds();
     }
 
     syncWorldBounds(centre = false) {
+      const camera = this.cameras.main;
+      // A hall that has shrunk may need a closer zoom to keep the scenery's edge out of sight.
+      if (this.views?.art) this.set_zoom(camera.zoom / render_scale);
+      else this.set_bounds();
+      const { width, height } = bindings.getMap();
+      if (centre) camera.centerOn((width * TILE_SIZE) / 2, (height * TILE_SIZE) / 2);
+    }
+
+    /** Fits the camera bounds to the map at the current zoom. */
+    set_bounds() {
       const camera = this.cameras.main;
       const map = bindings.getMap();
       const worldWidth = map.width * TILE_SIZE;
       const worldHeight = map.height * TILE_SIZE;
       let margin_x = CAMERA_MARGIN;
       let margin_y = CAMERA_MARGIN;
-      if (bindings.art) {
+      if (this.views?.art) {
         // A window wider than the hall and its margin gets more margin, so the hall stays centred.
         margin_x = Math.max(BAKED_CAMERA_MARGIN, (camera.width / camera.zoom - worldWidth) / 2);
         margin_y = Math.max(BAKED_CAMERA_MARGIN, (camera.height / camera.zoom - worldHeight) / 2);
       }
       camera.setBounds(-margin_x, -margin_y, worldWidth + margin_x * 2, worldHeight + margin_y * 2);
-      if (centre) camera.centerOn(worldWidth / 2, worldHeight / 2);
     }
 
     followBuildCursor() {
@@ -337,28 +359,30 @@ export function create_scene_class(
       this.lastFrameAt = now;
       const tick = bindings.advanceFrame(frameDelta, now);
       if (tick !== this.lastRenderTick) this.render();
-      if (this.world instanceof BakedWorldView) this.world.animate(bindings.getStepFraction());
+      // A new step has only been synced so far; its moving parts are drawn here, once per frame.
+      const world = this.views?.world;
+      if (world instanceof BakedWorldView) world.animate(bindings.getStepFraction());
       bindings.emitHud();
     }
 
     render(force = false) {
-      const labels = this.labels;
-      let world = this.world;
-      const overlay = this.overlay;
-      if (!labels || !world || !overlay || !this.surface) return;
+      if (!this.studio || !this.views) return;
       const context = bindings.getRenderContext((x, y, text, colourValue) =>
-        labels.place(x, y, text, colourValue),
+        this.views?.labels.place(x, y, text, colourValue),
       );
       if (!force && context.snapshot.tick === this.lastRenderTick) return;
       this.lastRenderTick = context.snapshot.tick;
-      if (bindings.art && context.frame.isHighContrast === world instanceof BakedWorldView) {
+      if (bindings.getArt() !== this.views.art) {
+        const { world, overlay, labels } = this.views;
         world.destroy();
-        world = this.create_world(this.surface, context.frame.isHighContrast);
-        this.world = world;
+        overlay.destroy();
+        labels.destroy();
+        this.views = this.create_views(this.studio);
+        this.syncWorldBounds();
       }
+      const { world, overlay, labels } = this.views;
       labels.begin();
       world.sync(context);
-      if (world instanceof BakedWorldView) world.animate(bindings.getStepFraction());
       overlay.draw(context);
       labels.end();
     }

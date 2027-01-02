@@ -28,8 +28,12 @@ import { compute_dish_mastery_rank, nutritionVisualKeyForVariant } from "./nutri
 import { visualRecipeForDishVariant } from "./visuals/dish";
 import { placeable_spec, stall_spec } from "./render/world";
 import { load_runtime_save, type LoadedRuntimeSave } from "./saves";
-import type { ArtLibrary } from "./render/baked/library";
-import { definition_thumbnail, dish_thumbnail, load_art } from "./render/baked/startup";
+import {
+  create_art_source,
+  definition_thumbnail,
+  dish_thumbnail,
+  type ArtSource,
+} from "./render/baked/startup";
 import type { LabelSink, OverlayContext } from "./render/context";
 import {
   create_interaction_state,
@@ -73,6 +77,23 @@ export { customerAtRenderedGridPoint } from "./interaction";
 const HUD_INTERVAL_MS = 220;
 /** Gap between periodic autosaves while the simulation is running. */
 const PERIODIC_SAVE_INTERVAL_MS = 15_000;
+/** Longest wait for the rendered art; after it the painters open the hall and the art takes over. */
+const ART_WAIT_MS = 8_000;
+
+/**
+ * Waits for a promise to resolve, but no longer than a limit.
+ *
+ * @param promise - What to wait for; it must not reject.
+ * @param limit_ms - The longest wait.
+ */
+async function wait_at_most(promise: Promise<void>, limit_ms: number): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const limit = new Promise<void>((resolve) => {
+    timer = setTimeout(resolve, limit_ms);
+  });
+  await Promise.race([promise, limit]);
+  clearTimeout(timer);
+}
 
 /**
  * Creates the hawker centre runtime inside a parent element.
@@ -338,20 +359,26 @@ export async function createHawkerRuntime(
     };
   }
 
-  let art: ArtLibrary | undefined;
+  let art: ArtSource | undefined;
   if (options.artBaseUrl) {
-    try {
-      const stall_ids = Object.values(session.state.objects)
-        .map(({ definitionId }) => definitionId)
-        .filter((definition_id) => session.catalog.placeables[definition_id]?.kind === "stall");
-      art = await load_art(options.artBaseUrl, stall_ids);
-    } catch (error) {
-      console.warn("[runtime] rendered art unavailable, using the painters", error);
-    }
+    art = create_art_source({
+      base_url: options.artBaseUrl,
+      is_half_size: options.settings.quality !== "standard",
+      get_stalls: () =>
+        Object.values(session.state.objects).filter(
+          ({ definitionId }) => session.catalog.placeables[definitionId]?.kind === "stall",
+        ),
+      on_ready() {
+        activeScene?.render(true);
+        options.onArtReady?.();
+      },
+    });
+    // The high-contrast view is painted, so its players download the art only if they leave it.
+    if (!highContrast) await wait_at_most(art.start(), ART_WAIT_MS);
   }
 
   const HawkerScene = create_scene_class(PhaserRuntime, {
-    art,
+    getArt: () => (highContrast ? undefined : art?.get_library()),
     getStepFraction: () => session.state.accumulatorMs / session.state.config.fixedStepMs,
     parent: options.parent,
     initialFrameAt: initial_frame_at,
@@ -380,7 +407,7 @@ export async function createHawkerRuntime(
   const controller: RuntimeController = {
     destroy() {
       game.destroy(true);
-      art?.detach();
+      art?.stop();
       activeScene = undefined;
     },
     selectBuildItem(itemId) {
@@ -432,6 +459,7 @@ export async function createHawkerRuntime(
     },
     setHighContrast(enabled) {
       highContrast = enabled;
+      if (!enabled) void art?.start();
       activeScene?.render(true);
     },
     setDebugOverlay(enabled) {
@@ -683,7 +711,10 @@ export async function createHawkerRuntime(
       return accepted;
     },
     renderPreview(definitionId) {
-      if (art && options.artBaseUrl) return definition_thumbnail(options.artBaseUrl, definitionId);
+      const manifest = highContrast ? undefined : art?.get_manifest();
+      if (manifest && options.artBaseUrl) {
+        return definition_thumbnail(options.artBaseUrl, manifest, definitionId);
+      }
       const definition = session.catalog.placeables[definitionId];
       const visual = session.visuals[definitionId];
       if (!activeScene || !definition || !visual) return undefined;
@@ -696,7 +727,11 @@ export async function createHawkerRuntime(
       );
     },
     renderDishPreview(dishId, variantId) {
-      if (art && options.artBaseUrl) return dish_thumbnail(options.artBaseUrl, art, dishId, variantId);
+      const manifest = highContrast ? undefined : art?.get_manifest();
+      if (manifest && options.artBaseUrl) {
+        const served = variantId ?? session.activeDishVariants[dishId];
+        return dish_thumbnail(options.artBaseUrl, manifest, dishId, served);
+      }
       const dish = DISH_BY_ID.get(dishId);
       if (!activeScene || !dish) return undefined;
       const visualKey = nutritionVisualKeyForVariant(dishId, variantId ?? session.activeDishVariants[dishId]);

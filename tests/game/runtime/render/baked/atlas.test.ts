@@ -3,12 +3,13 @@
  * sprites, every page exists, and the people have every pose the view asks for. A new stall, item
  * or dish without a render fails here instead of leaving a hole in the hall.
  */
-import { existsSync, readFileSync } from "node:fs";
+import { readdirSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 
-import { DISHES, PLACEABLES, STALLS } from "@/src/content";
+import { DISHES, getNutritionVariantFamily, PLACEABLES, STALLS } from "@/src/content";
 import { ROTATIONS, type AccessPoint } from "@/src/game/core";
+import { ART_MANIFEST_NAME } from "@/src/config/art";
 import {
   bare_name,
   dish_key,
@@ -16,24 +17,27 @@ import {
   placeable_key,
   stall_key,
 } from "@/src/game/runtime/render/baked/keys";
-import type { ArtManifest } from "@/src/game/runtime/render/baked/manifest";
 import { WALK_FRAMES } from "@/src/game/runtime/render/baked/motion";
+import { definition_thumbnail, dish_thumbnail } from "@/src/game/runtime/render/baked/startup";
 import { plan_surround } from "@/src/game/runtime/render/baked/surround";
 
-const ART = path.resolve("public/art");
-const manifest = JSON.parse(readFileSync(path.join(ART, "atlas.json"), "utf8")) as ArtManifest;
+import { ART_FOLDER, MANIFEST } from "./fixtures";
+
+const manifest = MANIFEST;
 const keys = new Set(Object.values(manifest.groups).flatMap((group) => Object.keys(group.sprites)));
 const has = (key: string) => keys.has(key);
 const missing = (wanted: readonly string[]) => wanted.filter((key) => !has(key));
-const walks = Array.from({ length: WALK_FRAMES }, (_, frame) => frame);
 
 describe("the committed art", () => {
-  it("has every page and ground picture its manifest names", () => {
+  it("holds exactly the files its manifest names", () => {
     const pages = [
       ...Object.values(manifest.groups).flatMap((group) => group.pages),
       ...Object.values(manifest.ground),
     ];
-    expect(pages.filter((page) => !existsSync(path.join(ART, "pages", page)))).toEqual([]);
+    const list = (folder: string) => readdirSync(path.join(ART_FOLDER, folder)).sort();
+    expect(list("pages")).toEqual(pages.sort());
+    expect(list("thumb")).toEqual([...new Set(Object.values(manifest.thumbs))].sort());
+    expect(list(".")).toEqual([ART_MANIFEST_NAME, "pages", "thumb", "welcome.webp"]);
   });
 
   it("has every piece of the building and the street, and a sun shadow for what stands outside", () => {
@@ -71,44 +75,67 @@ describe("the committed art", () => {
     expect(missing(wanted)).toEqual([]);
   });
 
-  it("shows every dish full, half eaten and nearly finished", () => {
-    const wanted = DISHES.flatMap((dish) =>
-      ([0, 1, 2] as const).map((eaten) => dish_key(dish.id, undefined, eaten, has)),
+  it("has the loose pieces the view adds: trays, guest-route stickers, hands and fan blades", () => {
+    const fans = PLACEABLES.map((item) => bare_name(item.id)).filter(
+      (name) => manifest.placeables[name]?.hub,
     );
+    const wanted = [
+      ...["prop/tray", "prop/used", "prop/route", "prop/hand"],
+      ...fans.map((name) => `placeable/${name}.blades`),
+    ];
+    expect(fans.length).toBeGreaterThan(0);
     expect(missing(wanted)).toEqual([]);
+  });
+
+  it("shows every dish full, half eaten and nearly finished, in every version that looks different", () => {
+    const stages = (stem: string) => [0, 1, 2].map((eaten) => `dish/${stem}.${eaten}`);
+    const names = new Set(DISHES.map((dish) => bare_name(dish.id)));
+    const variants = [...keys].flatMap((key) => /^dish\/(.+~.+)\.0$/.exec(key)?.[1] ?? []);
+    expect(missing([...names, ...variants].flatMap(stages))).toEqual([]);
+    // A version's name has to match the content, or the view would never ask for it.
+    const known = DISHES.flatMap(({ id: dish_id }) =>
+      (getNutritionVariantFamily(dish_id)?.variants ?? []).map(({ id }) =>
+        dish_key(dish_id, id, 0, () => true),
+      ),
+    );
+    expect(variants.length).toBeGreaterThan(0);
+    expect(variants.filter((stem) => !known.includes(`dish/${stem}.0`))).toEqual([]);
   });
 
   it("has a picture for every entry of the build, stall and dish menus", () => {
-    const names = [
-      ...PLACEABLES.map((item) => bare_name(item.id)),
-      ...STALLS.map((stall) => stall.id),
-      ...DISHES.map((dish) => `dish.${bare_name(dish.id)}`),
+    const menus = [
+      ...[...PLACEABLES, ...STALLS].map(({ id }) => definition_thumbnail("/art", manifest, id)),
+      ...DISHES.map(({ id }) => dish_thumbnail("/art", manifest, id, undefined)),
     ];
-    const has_thumbnail = (name: string) => existsSync(path.join(ART, "thumb", `${name}.webp`));
-    expect(names.filter((name) => !has_thumbnail(name))).toEqual([]);
+    expect(menus.filter((url) => url === undefined)).toEqual([]);
   });
 
-  it("gives every person each pose in the three rendered directions", () => {
-    const strides = walks.flatMap((frame) => [`walk${frame}`, `carry-walk${frame}`]);
+  it("gives every person each pose in the three rendered directions, and a shadow for it", () => {
+    const frames = (pose: string, count: number) =>
+      Array.from({ length: count }, (_, frame) => `${pose}${frame}`);
+    const strides = [...frames("walk", WALK_FRAMES), ...frames("carry-walk", WALK_FRAMES)];
+    const guest_poses = ["stand", "glance", "phone", "sit", "carry", ...frames("eat", 4)];
     const casts = [
-      {
-        people: manifest.guests,
-        poses: ["stand", "glance", "phone", "sit", "eat0", "eat3", "carry", ...strides],
-      },
-      { people: manifest.crew, poses: ["stand", "wipe0", "wipe3", ...strides] },
+      { people: manifest.guests, poses: [...guest_poses, ...strides] },
+      { people: manifest.crew, poses: ["stand", "carry", ...frames("wipe", 4), ...strides] },
       {
         people: STALLS.map((stall) => bare_name(stall.id)),
-        poses: ["idle0", "idle1", "order0", "order1", "prepare0", "prepare3"],
+        poses: [...frames("idle", 2), ...frames("order", 2), ...frames("prepare", 4)],
       },
     ];
+    const facings = ["south", "north", "east"] as const;
     const wanted = casts.flatMap(({ people, poses }) =>
       people.flatMap((person) =>
-        (["south", "north", "east"] as const).flatMap((facing) =>
-          poses.map((pose) => person_key(person, facing, pose)),
-        ),
+        facings.flatMap((facing) => poses.map((pose) => person_key(person, facing, pose))),
       ),
     );
-    expect(missing(wanted)).toEqual([]);
+    // The shadow is never mirrored, so it has all four.
+    const shades = casts.flatMap(({ poses }) =>
+      ROTATIONS.map((_, side) => (["south", "west", "north", "east"] as const)[side]!).flatMap(
+        (facing) => poses.map((pose) => person_key("shade", facing, pose)),
+      ),
+    );
+    expect(missing([...wanted, ...shades])).toEqual([]);
     expect(manifest.guests.length).toBeGreaterThanOrEqual(24);
   });
 });

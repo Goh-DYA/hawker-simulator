@@ -63,6 +63,16 @@ export class MotionTracks {
   }
 
   /**
+   * Tells whether someone has a track yet.
+   *
+   * @param id - The person.
+   * @returns True once {@link update} has recorded them.
+   */
+  has(id: string): boolean {
+    return this.tracks.has(id);
+  }
+
+  /**
    * Records where someone is after a simulation step.
    *
    * @param id - The person.

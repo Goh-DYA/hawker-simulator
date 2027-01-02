@@ -13,7 +13,7 @@ import { SURROUND_TILES } from "./surround";
 
 /** Light samples per tile; the renderer smooths between them. */
 export const LIGHT_SAMPLES = 6;
-/** The clock is read in this many steps a day, so the light is repainted a few times an hour. */
+/** The clock is read in this many steps a day, so the light is repainted every 2.5 game minutes. */
 const LIGHT_STEPS_PER_DAY = 240;
 /** Tiles between two girders, which is also the spacing of the clear roof sheets. */
 const BAY = 4;
@@ -160,38 +160,83 @@ export function paint_light(
 ): void {
   const { width, height } = get_light_size(map);
   const daylight = 1 - light.lamplight;
-  for (let row = 0; row < height; row += 1) {
-    const y = (row + 0.5) / LIGHT_SAMPLES - SURROUND_TILES;
-    for (let column = 0; column < width; column += 1) {
-      const x = (column + 0.5) / LIGHT_SAMPLES - SURROUND_TILES;
-      // How deep inside the hall's walls the sample is; negative outside.
-      const depth = Math.min(x, y, map.width - x, map.height - y);
-      let colour: Colour;
-      if (depth >= 0) {
-        const near_edge = Math.exp(-depth / DAYLIGHT_REACH);
-        const strip = Math.cos(((x - SHADOW_SHIFT.x - BAY / 2) / BAY) * Math.PI * 2);
-        const inner = 1 + 0.035 * strip * daylight * (1 - near_edge);
-        const edge = mix(light.outdoors, light.shadow, 0.35);
-        const mixed = mix(light.indoors, edge, near_edge * daylight * 0.9);
-        colour = [mixed[0] * inner, mixed[1] * inner, mixed[2] * inner];
-      } else {
-        const shaded =
-          ease(-0.12, 0.12, x - SHADOW_SHIFT.x + OVERHANG) *
-          ease(-0.12, 0.12, map.width + OVERHANG + SHADOW_SHIFT.x - x) *
-          ease(-0.12, 0.12, y - SHADOW_SHIFT.y + OVERHANG) *
-          ease(-0.12, 0.12, map.height + OVERHANG + SHADOW_SHIFT.y - y);
-        colour = mix(light.outdoors, light.shadow, shaded);
-        const away = Math.hypot(Math.max(0, -x, x - map.width), Math.max(0, -y, y - map.height));
-        colour = mix(colour, LAMP_SPILL, light.lamplight * 0.72 * Math.exp(-away / SPILL_REACH));
-      }
-      const at = (row * width + column) * 4;
-      pixels[at] = colour[0];
-      pixels[at + 1] = colour[1];
-      pixels[at + 2] = colour[2];
+  const columns = survey_axis(width, map.width, SHADOW_SHIFT.x);
+  const rows = survey_axis(height, map.height, SHADOW_SHIFT.y);
+  const edge = mix(light.outdoors, light.shadow, 0.35);
+  // Paler strips where the roof has clear sheets, which only daylight comes through.
+  const strips = Float32Array.from({ length: width }, (_, column) => {
+    const turn = (to_tiles(column) - SHADOW_SHIFT.x - BAY / 2) / BAY;
+    return 0.035 * daylight * Math.cos(turn * Math.PI * 2);
+  });
+  // Plain numbers from here on: this runs for every sample of the picture while the game plays.
+  for (let row = 0, at = 0; row < height; row += 1) {
+    const row_inside = rows.inside[row]!;
+    const row_edge = rows.near_edge[row]!;
+    for (let column = 0; column < width; column += 1, at += 4) {
       pixels[at + 3] = 255;
+      if (row_inside >= 0 && columns.inside[column]! >= 0) {
+        const near_edge = Math.max(row_edge, columns.near_edge[column]!);
+        const share = near_edge * daylight * 0.9;
+        const strength = 1 + strips[column]! * (1 - near_edge);
+        for (let channel = 0; channel < 3; channel += 1) {
+          const middle = light.indoors[channel]!;
+          pixels[at + channel] = (middle + (edge[channel]! - middle) * share) * strength;
+        }
+        continue;
+      }
+      const shaded = rows.shaded[row]! * columns.shaded[column]!;
+      let spill = 0;
+      if (light.lamplight > 0) {
+        const away_x = Math.min(0, columns.inside[column]!);
+        const away_y = Math.min(0, row_inside);
+        const away = Math.sqrt(away_x * away_x + away_y * away_y);
+        spill = light.lamplight * 0.72 * Math.exp(-away / SPILL_REACH);
+      }
+      for (let channel = 0; channel < 3; channel += 1) {
+        const open = light.outdoors[channel]!;
+        const ground = open + (light.shadow[channel]! - open) * shaded;
+        pixels[at + channel] = ground + (LAMP_SPILL[channel]! - ground) * spill;
+      }
     }
   }
   if (light.lamplight > 0) for (const lamp of lamps) paint_lamp(pixels, width, height, light, lamp);
+}
+
+/** What the light depends on along one axis of the picture, one value for every sample. */
+interface AxisSurvey {
+  /** Tiles from the nearer wall, negative outside the hall. */
+  readonly inside: Float64Array;
+  /** How much of the daylight at the hall's edge reaches this far in, from 1 at a wall. */
+  readonly near_edge: Float64Array;
+  /** Whether the roof's shadow covers it, from 0 to 1 with a short soft edge. */
+  readonly shaded: Float64Array;
+}
+
+/** Turns a sample's index into the tile coordinate of its middle. */
+function to_tiles(index: number): number {
+  return (index + 0.5) / LIGHT_SAMPLES - SURROUND_TILES;
+}
+
+/**
+ * Works out the parts of the light that depend on one axis alone.
+ *
+ * @param samples - Samples along the axis.
+ * @param size - Size of the hall along the axis, in tiles.
+ * @param shift - How far the roof's shadow is moved along the axis, in tiles.
+ * @returns The values for every sample.
+ */
+function survey_axis(samples: number, size: number, shift: number): AxisSurvey {
+  const inside = new Float64Array(samples);
+  const near_edge = new Float64Array(samples);
+  const shaded = new Float64Array(samples);
+  for (let index = 0; index < samples; index += 1) {
+    const at = to_tiles(index);
+    inside[index] = Math.min(at, size - at);
+    near_edge[index] = Math.exp(-inside[index]! / DAYLIGHT_REACH);
+    shaded[index] =
+      ease(-0.12, 0.12, at - shift + OVERHANG) * ease(-0.12, 0.12, size + OVERHANG + shift - at);
+  }
+  return { inside, near_edge, shaded };
 }
 
 /** Lightens the picture around a lamp. */

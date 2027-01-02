@@ -1,5 +1,5 @@
 /**
- * The shape of `public/art/atlas.json`, which `tools/bake/pack.py` writes: where every rendered
+ * The shape of `public/art/atlas.<hash>.json`, which `tools/bake/pack.py` writes: where every rendered
  * sprite sits in the WebP pages, and the facts about the models the renderer needs. Distances are
  * in world pixels (48 per tile), measured from the middle of an object's footprint with y down.
  */
@@ -39,8 +39,6 @@ export interface PlaceableFacts {
     half_depth: number,
     lift: number,
   ];
-  /** Height of a seat on screen. */
-  readonly seat?: number;
   /** Height on screen of the hub that turning blades hang from. */
   readonly hub?: number;
   /** Height on screen of a clock face's middle, and the face's radius. */
@@ -59,6 +57,8 @@ export interface KitchenFacts {
 export interface ArtManifest {
   readonly groups: Readonly<Record<string, ArtGroup>>;
   readonly ground: Readonly<Record<string, string>>;
+  /** Catalogue pictures in the `thumb` folder, by item, `stall.<name>` or `dish.<name>[--<variant>]`. */
+  readonly thumbs: Readonly<Record<string, string>>;
   readonly placeables: Readonly<Record<string, PlaceableFacts>>;
   readonly stalls: Readonly<Record<string, readonly KitchenFacts[]>>;
   /**

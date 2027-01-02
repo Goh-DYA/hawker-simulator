@@ -30,6 +30,7 @@ import {
   saveGame,
   savePreference,
 } from "@/src/game/persistence/saveStore";
+import { ART_BASE_URL } from "@/src/config/art";
 import { registerPwa, type PwaStatusHandlers } from "@/src/game/pwa/registerPwa";
 import {
   appendActivityEvent,
@@ -311,6 +312,8 @@ export interface HawkerRuntime {
   audioRef: RefObject<AudioDirector | undefined>;
   /** Whether the runtime is still starting. */
   isLoading: boolean;
+  /** Whether the rendered art has loaded, which changes how thumbnails look. */
+  isArtReady: boolean;
   /** Why the runtime could not start, if it could not. */
   loadingError: string | undefined;
 }
@@ -335,6 +338,7 @@ export function useHawkerRuntime(options: HawkerRuntimeOptions): HawkerRuntime {
   const audioRef = useRef<AudioDirector | undefined>(undefined);
   const [loading, setLoading] = useState(true);
   const [loadingError, setLoadingError] = useState<string>();
+  const [isArtReady, setIsArtReady] = useState(false);
   const optionsRef = useRef(options);
   useEffect(() => {
     optionsRef.current = options;
@@ -377,7 +381,10 @@ export function useHawkerRuntime(options: HawkerRuntimeOptions): HawkerRuntime {
           settings: preferences.values.settings,
           initialStates,
           createWorldSeed: create_random_world_seed,
-          artBaseUrl: "/art",
+          artBaseUrl: ART_BASE_URL,
+          onArtReady() {
+            if (!disposed) setIsArtReady(true);
+          },
           onSnapshot(nextSnapshot) {
             optionsRef.current.onSnapshot(nextSnapshot);
             audioRef.current?.setGameplayState(
@@ -434,19 +441,20 @@ export function useHawkerRuntime(options: HawkerRuntimeOptions): HawkerRuntime {
     };
   }, []);
 
-  return { controllerRef, audioRef, isLoading: loading, loadingError };
+  return { controllerRef, audioRef, isLoading: loading, isArtReady, loadingError };
 }
 
-/** The painted thumbnails and the scope they were painted in. */
+/** The thumbnail addresses and the look they belong to. */
 interface PreviewCache {
   /** The scope the thumbnails belong to; a new scope starts an empty cache. */
   readonly scope: string;
-  /** The painted thumbnails. */
+  /** The thumbnail addresses: rendered files, or data URLs the painters made. */
   readonly urls: PreviewUrls;
 }
 
 /**
- * Paint the next batch of thumbnails through the controller.
+ * Ask the controller for the next batch of thumbnails, which it paints or finds among the
+ * rendered files.
  *
  * A thumbnail the runtime cannot paint yet (`undefined`, before its scene exists) is skipped,
  * so it is asked for again later. One whose painter throws is logged once and stored as an
@@ -454,7 +462,7 @@ interface PreviewCache {
  *
  * @param controller - The running controller.
  * @param requests - The thumbnails not painted yet, in display order.
- * @returns The thumbnails painted in this batch, by cache key; at most
+ * @returns The thumbnails of this batch, by cache key; at most
  *   {@link PREVIEWS_PER_FRAME}.
  */
 function paint_preview_batch(
@@ -483,19 +491,20 @@ function paint_preview_batch(
 }
 
 /**
- * Ask the running controller for painted thumbnails and cache them for the component's life.
+ * Ask the running controller for thumbnails and cache them for the component's life.
  *
  * Once the runtime is ready, each animation frame paints up to {@link PREVIEWS_PER_FRAME} of the
  * requested thumbnails that are not cached yet, until all are. While the controller returns
  * nothing (its scene is still booting), the hook asks again every {@link PREVIEW_RETRY_MS}, up
  * to {@link MAX_PREVIEW_RETRIES} times for the same requests. A thumbnail is requested once per
- * scope; changing `scope` (for example on a high-contrast switch) repaints what is shown.
+ * scope; changing `scope` (on a high-contrast switch, or when the rendered art arrives) asks again
+ * for what is shown.
  *
  * @param controllerRef - The running controller, once the runtime has started.
  * @param is_runtime_ready - Whether the runtime has started.
  * @param requests - The thumbnails the screen shows now.
- * @param scope - Names the look the thumbnails are painted in.
- * @returns The painted thumbnails of the current scope, keyed by `preview_key`; a surface shows
+ * @param scope - Names the look the thumbnails belong to.
+ * @returns The thumbnails of the current scope, keyed by `preview_key`; a surface shows
  *   its fallback while its key is missing or empty.
  */
 export function usePaintedPreviews(
