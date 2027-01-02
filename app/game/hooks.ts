@@ -312,8 +312,8 @@ export interface HawkerRuntime {
   audioRef: RefObject<AudioDirector | undefined>;
   /** Whether the runtime is still starting. */
   isLoading: boolean;
-  /** Whether the rendered art has loaded, which changes how thumbnails look. */
-  isArtReady: boolean;
+  /** How often rendered art has arrived, each time of which thumbnails look different. */
+  artArrivals: number;
   /** Why the runtime could not start, if it could not. */
   loadingError: string | undefined;
 }
@@ -338,7 +338,7 @@ export function useHawkerRuntime(options: HawkerRuntimeOptions): HawkerRuntime {
   const audioRef = useRef<AudioDirector | undefined>(undefined);
   const [loading, setLoading] = useState(true);
   const [loadingError, setLoadingError] = useState<string>();
-  const [isArtReady, setIsArtReady] = useState(false);
+  const [art_arrivals, set_art_arrivals] = useState(0);
   const optionsRef = useRef(options);
   useEffect(() => {
     optionsRef.current = options;
@@ -383,7 +383,7 @@ export function useHawkerRuntime(options: HawkerRuntimeOptions): HawkerRuntime {
           createWorldSeed: create_random_world_seed,
           artBaseUrl: ART_BASE_URL,
           onArtReady() {
-            if (!disposed) setIsArtReady(true);
+            if (!disposed) set_art_arrivals((count) => count + 1);
           },
           onSnapshot(nextSnapshot) {
             optionsRef.current.onSnapshot(nextSnapshot);
@@ -441,7 +441,7 @@ export function useHawkerRuntime(options: HawkerRuntimeOptions): HawkerRuntime {
     };
   }, []);
 
-  return { controllerRef, audioRef, isLoading: loading, isArtReady, loadingError };
+  return { controllerRef, audioRef, isLoading: loading, artArrivals: art_arrivals, loadingError };
 }
 
 /** The thumbnail addresses and the look they belong to. */

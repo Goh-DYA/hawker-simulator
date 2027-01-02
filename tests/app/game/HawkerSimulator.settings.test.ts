@@ -263,7 +263,28 @@ describe("HawkerSimulator settings controls", () => {
 
     expect(fakes.calls.filter(([method]) => method === "controller.setHighContrast")).toEqual([
       ["controller.setHighContrast", true],
-      ["controller.setHighContrast", true],
     ]);
+  });
+
+  it("hands over a switch that was changed while the game was still loading", async () => {
+    let finish_loading = () => {};
+    const create_runtime = fakes.runtime.createHawkerRuntime.getMockImplementation()!;
+    fakes.runtime.createHawkerRuntime.mockImplementationOnce(async (options) => {
+      await new Promise<void>((resolve) => {
+        finish_loading = resolve;
+      });
+      return create_runtime(options);
+    });
+    for (const [key, value] of Object.entries(ONBOARDED_PREFERENCES)) {
+      fakes.preferences.set(key, value);
+    }
+    const { container } = render(createElement(HawkerSimulator));
+    await settle();
+    await change_settings(container);
+    expect(fakes.calls.some(([method]) => method.startsWith("controller."))).toBe(false);
+
+    finish_loading();
+    await settle();
+    expect(fakes.calls).toContainEqual(["controller.setHighContrast", true]);
   });
 });

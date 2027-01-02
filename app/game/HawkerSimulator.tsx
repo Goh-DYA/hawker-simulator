@@ -291,7 +291,7 @@ export function HawkerSimulator() {
     controllerRef,
     audioRef,
     isLoading: loading,
-    isArtReady,
+    artArrivals,
     loadingError,
   } = useHawkerRuntime({
     hostRef: gameHostRef,
@@ -340,9 +340,6 @@ export function HawkerSimulator() {
       "--player-text-scale",
       String(settings.textScale),
     );
-    controllerRef.current?.setQuality(settings.quality);
-    controllerRef.current?.setReducedMotion(settings.reducedMotion);
-    controllerRef.current?.setHighContrast(settings.highContrast);
     audioRef.current?.setVoiceLimit(get_voice_limit_for_quality(settings.quality));
     audioRef.current?.setVolumes(
       settings.musicVolume,
@@ -355,7 +352,15 @@ export function HawkerSimulator() {
       settings,
       "Preferences could not be saved on this device.",
     );
-  }, [audioRef, controllerRef, persist_preference, settings]);
+  }, [audioRef, persist_preference, settings]);
+
+  // Runs once more when loading ends, for a setting changed while the game was still loading.
+  useEffect(() => {
+    if (loading) return;
+    controllerRef.current?.setQuality(settings.quality);
+    controllerRef.current?.setReducedMotion(settings.reducedMotion);
+    controllerRef.current?.setHighContrast(settings.highContrast);
+  }, [controllerRef, loading, settings.highContrast, settings.quality, settings.reducedMotion]);
 
   useEffect(() => {
     if (loading) return;
@@ -955,7 +960,7 @@ export function HawkerSimulator() {
     controllerRef,
     !loading && loadingError === undefined,
     previewRequests,
-    settings.highContrast ? "high-contrast" : isArtReady ? "rendered" : "painted",
+    settings.highContrast ? "high-contrast" : `rendered-${artArrivals}`,
   );
 
   useEffect(() => {

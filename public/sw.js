@@ -1,4 +1,4 @@
-const BUILD_ID = "hawker-simulator-1.0.0-057741b3a3ec";
+const BUILD_ID = "hawker-simulator-1.0.0-c87a4b9bd2d2";
 const CACHE_PREFIX = "hawker-simulator-";
 const SHELL_CACHE = `${BUILD_ID}-shell`;
 const RUNTIME_CACHE = `${BUILD_ID}-runtime`;
