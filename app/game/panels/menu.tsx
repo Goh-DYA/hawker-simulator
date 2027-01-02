@@ -38,6 +38,15 @@ import {
 } from "../display";
 import { NO_PREVIEWS, PaintedPreview, preview_key, type PreviewUrls } from "../previews";
 
+/** The plate drawn with CSS that stands in for a dish without a thumbnail. */
+const DISH_GLYPH = (
+  <>
+    <i className="dish-preview-portion" />
+    <i className="dish-preview-garnish" />
+    <i className="dish-preview-side" />
+  </>
+);
+
 /** The snapshot fields the menu rows read. */
 type MenuProgress = Pick<
   RuntimeSnapshot,
@@ -215,7 +224,7 @@ export function MenuPanel({
                   aria-labelledby={row.titleId}
                 >
                   <span
-                    className={paintedUrl ? "dish-preview has-painting" : "dish-preview"}
+                    className="dish-preview"
                     data-dish={dish.id.slice("dish.".length)}
                     data-variant={activeVariant?.visualKey}
                     data-form={preview.recipe.foodForm}
@@ -227,13 +236,9 @@ export function MenuPanel({
                     aria-hidden="true"
                   >
                     {paintedUrl ? (
-                      <PaintedPreview src={paintedUrl} />
+                      <PaintedPreview src={paintedUrl} fallback={DISH_GLYPH} />
                     ) : (
-                      <>
-                        <i className="dish-preview-portion" />
-                        <i className="dish-preview-garnish" />
-                        <i className="dish-preview-side" />
-                      </>
+                      DISH_GLYPH
                     )}
                   </span>
                   <div className="dish-menu-main">

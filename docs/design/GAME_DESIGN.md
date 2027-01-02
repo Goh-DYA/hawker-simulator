@@ -60,7 +60,7 @@ The content `1.8.0` source contract is recorded; its complete automated working-
 ### Product assumptions
 
 - Solo-development sustainability takes priority over content excess.
-- Art is code-native/procedural, shape-led illustrated 2D; it is not dependent on licensed sprite packs.
+- Art is 2D sprites rendered from the project's own 3D models ([ADR 0011](../decisions/0011-rendered-sprite-art.md)), some built on CC0 sources, with a painted fallback drawn in code; it is not dependent on licensed sprite packs.
 - Static/local-first operation is sufficient; no gameplay backend is required.
 - Save format and content IDs become compatibility contracts once a public build ships.
 - “Production-ready” is a measured release state, not a planning milestone.

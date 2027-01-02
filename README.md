@@ -12,22 +12,26 @@ The main workspace combines a tile-based centre, live operational readouts, and 
 
 ### Watch a live service
 
-Customers choose stalls, form separate queues, carry visible meals, find reserved seats, eat, return trays, and leave through the active exit.
+Customers choose stalls, form separate queues, carry visible meals, find reserved seats, eat, return trays, and leave through the active exit. The light follows the clock from a sunlit morning to a lamplit evening.
 
-![Hawker Balance planning view with the centre map, management dashboard, and furniture catalogue](docs/images/hawker-overview.png)
+![A full-size hall seen close up, with guests queueing at the stalls and a table cleaner at the tray return](docs/images/rendered-close-up.webp)
+
+![A full-size hall after dark, lit by its own lamps, with the street lamps on outside](docs/images/rendered-closing.webp)
+
+![Hawker Balance planning view with the centre map, management dashboard, and furniture catalogue](docs/images/hawker-overview.webp)
 
 
 ### Manage each food stall
 
 Every operating stall displays its queue count. Players can select a cardinal automatic route or draw a custom obstacle-safe line with bends. Players can also curate each menu, compare values for listed servings, and tune reviewed recipe variants while price and service timing remain stable.
 
-![The stall management panel and an L-shaped custom queue route in the game world](docs/images/hawker-custom-queue.png)
+![The stall management panel and an L-shaped custom queue route in the game world](docs/images/hawker-custom-queue.webp)
 
 ### Plan for a different day every day
 
 Each day after the opening day brings a fictional neighbourhood happening, such as an office move-in week, a school sports day, a community football final or a monsoon shower, drawn from a seeded shuffle bag so no day repeats the one before. The Today strip shows the card, the day's lunch and dinner rushes, last orders and tomorrow's forecast. At rush hour, seats and tray returns matter: guests leave trays behind when no return is close, and a table-cleaning crew clears them. From day 3 a food writer may visit to review one stall and award a Writer's Pick plaque.
 
-![The Today strip with the lunch rush under way, queues forming at both stalls, and tomorrow's community football final forecast](docs/images/hawker-lunch-rush.png)
+![The Today strip with the lunch rush under way, queues forming at both stalls, and tomorrow's forecast of a heatwave afternoon](docs/images/hawker-lunch-rush.webp)
 
 At the end of each day, the Service Review names why guests left early and one thing to try tomorrow.
 
@@ -151,4 +155,4 @@ The working content `1.7.0` source expands the stall, dish, and nutrition catalo
 
 ## License and provenance
 
-All game identity, code-native visual assets, procedural audio cues, copy, and stall names are original project work. Generated nutrition content is a reviewed transformation of operator-supplied source snapshots; the raw datasets are not redistributed. Dependency versions and licenses come from `package-lock.json` and each package's license file; before distribution, a complete license and attribution inventory must be generated from the lockfile and bundled, as the [release checklist](docs/release/RELEASE_CHECKLIST.md#security-privacy-culture-and-legal) requires. Asset provenance is in [docs/release/ASSET_PROVENANCE.md](docs/release/ASSET_PROVENANCE.md).
+All game identity, procedural audio cues, copy, and stall names are original project work. The world's art is rendered from original 3D models, some of them built on CC0 models, textures and character assets that are not redistributed. Generated nutrition content is a reviewed transformation of operator-supplied source snapshots; the raw datasets are not redistributed. Dependency versions and licenses come from `package-lock.json` and each package's license file; before distribution, a complete license and attribution inventory must be generated from the lockfile and bundled, as the [release checklist](docs/release/RELEASE_CHECKLIST.md#security-privacy-culture-and-legal) requires. Asset provenance is in [docs/release/ASSET_PROVENANCE.md](docs/release/ASSET_PROVENANCE.md).

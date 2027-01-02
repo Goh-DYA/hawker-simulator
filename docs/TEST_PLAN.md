@@ -48,6 +48,9 @@ Before the structural refactor, the following suites were written to pin the beh
 | `tests/game/runtime/createHawkerRuntime.test.ts` | The headless runtime controller, using a deferred Phaser boot and a test-owned clock: export, import and reset, save fallback, and progression across several days. |
 | `tests/game/runtime/createHawkerRuntime.render.test.ts` | Exact canvas-paint and sprite-call logs for each render scenario, including every placeable and every recipe variant. |
 | `tests/game/runtime/art/*.test.ts` | Every launch stall, placeable, dish and archetype paints without error, deterministically, and differently from its neighbours; every reviewed nutrition variant paints a cue distinct from the fallback. |
+| `tests/game/runtime/render/baked/*.test.ts` | The committed art holds a sprite for everything the content and the cast can ask for; the rendered view plays a service, and every item in every rotation, without a missing or dropped texture; art loads on demand, retries and is freed. |
+| `tests/game/runtime/createHawkerRuntime.art.test.ts` | The runtime opens rendered or painted as the art allows, changes over when it arrives, and switches with high contrast. |
+| `tests/game/pwa/serviceWorker.test.ts` | `public/sw.js` as shipped, run in a sandbox: the art cache across an update, a failed download and a full storage. |
 | `tests/game/runtime/createHawkerRuntime.input.test.ts` | Build-tool, keyboard, pointer and wheel input flows. |
 | `tests/game/persistence/saveStore.test.ts` | The save envelope format, the checksum, active/backup slot rotation and preference ordering, tested on `fake-indexeddb`. |
 | `tests/app/game/HawkerSimulator.ssr.test.ts` | Byte-exact server-rendered markup of the game component. |

@@ -3,7 +3,7 @@
  *
  * Phaser is imported dynamically by the runtime root, so the scene class is built at run time
  * from the namespace it is handed (`create_scene_class`). The scene owns only presentation
- * state: the texture studio, the retained world and overlay views, the label pool, the
+ * state: the texture studio, the views of the current look (world, overlay and labels), the
  * drag-to-pan gesture, the frame clock and the last tick it drew. Everything about the game
  * itself comes through {@link SceneBindings}: the root steps the simulation, handles tiles and
  * keys, and builds the render context. Phaser is imported as a type only.
@@ -16,17 +16,29 @@ import { tileToWorld, worldToTile, type GridMap, type GridPoint } from "@/src/ga
 import type { RuntimeSettings } from "../types";
 import { TILE_SIZE } from "../world";
 import type { LabelSink, OverlayContext } from "./context";
-import { LABEL_STYLE, LabelPool } from "./labels";
+import {
+  get_rendered_label_scale,
+  LABEL_STYLE,
+  LabelPool,
+  RENDERED_LABEL_STYLE,
+} from "./labels";
 import { OverlayView } from "./overlay";
 import { LOWER_END_PIXEL_RATIO, STANDARD_PIXEL_RATIO, TextureStudio } from "./textures";
-import { WorldView } from "./world";
+import { BakedWorldView } from "./baked/world";
+import type { ArtLibrary } from "./baked/library";
+import { get_fill_zoom } from "./baked/surround";
+import { WorldView, type WorldSceneSurface } from "./world";
 
 /** Longest frame delta fed to the simulation, so a stalled tab does not jump ahead. */
 const MAX_FRAME_DELTA_MS = 250;
+/** How far the camera may look past the painted hall, in world pixels. */
+const CAMERA_MARGIN = 80;
+/** How far the camera may look past the rendered hall, into its street, in world pixels. */
+const BAKED_CAMERA_MARGIN = 190;
 /** Smallest camera zoom reachable with the wheel or the zoom controls. */
-export const CAMERA_MIN_ZOOM = 0.48;
+const CAMERA_MIN_ZOOM = 0.48;
 /** Largest camera zoom reachable with the wheel or the zoom controls. */
-export const CAMERA_MAX_ZOOM = 1.55;
+const CAMERA_MAX_ZOOM = 1.55;
 /** The camera zoom when the scene is created. */
 const CAMERA_INITIAL_ZOOM = 0.78;
 /** The zoom change for one wheel notch. */
@@ -55,12 +67,42 @@ export interface HawkerSceneHandle extends Phaser.Scene {
    */
   syncWorldBounds(centre?: boolean): void;
   /**
+   * Zooms the camera within its limits.
+   *
+   * @param delta - Change of the zoom; positive moves closer.
+   */
+  zoom_by(delta: number): void;
+  /**
    * Paints a texture and returns it as a PNG data URL, for interface thumbnails.
    *
    * @param spec - The paint spec.
    * @returns The data URL, or undefined before the studio exists.
    */
   previewDataUrl(spec: Parameters<TextureStudio["data_url"]>[0]): string | undefined;
+}
+
+/** Most canvas pixels drawn per CSS pixel; beyond this a denser screen gains nothing visible. */
+const MAX_RENDER_SCALE = 2;
+
+/**
+ * Decides how many canvas pixels to draw per CSS pixel: the screen's own density on the standard
+ * quality mode, so the art is sharp on phones and high-density screens, and one on lower-end.
+ *
+ * @param settings - The player's settings; only the quality mode is read.
+ * @returns The scale, from 1 to {@link MAX_RENDER_SCALE}.
+ */
+export function get_render_scale(settings: Pick<RuntimeSettings, "quality">): number {
+  const density = typeof devicePixelRatio === "number" ? devicePixelRatio : 1;
+  return settings.quality === "standard" ? Math.min(MAX_RENDER_SCALE, Math.max(1, density)) : 1;
+}
+
+/** What draws one look of the hall, built together and replaced together. */
+interface SceneViews {
+  /** The rendered art the hall is drawn from; undefined when the painters draw it. */
+  readonly art: ArtLibrary | undefined;
+  readonly world: WorldView | BakedWorldView;
+  readonly overlay: OverlayView;
+  readonly labels: LabelPool;
 }
 
 /** The root's side of the scene: the game state and actions the scene delegates to. */
@@ -106,6 +148,13 @@ export interface SceneBindings {
    * @returns The render context, extended with the build interaction state for the overlay.
    */
   getRenderContext(addLabel: LabelSink): OverlayContext;
+  /** @returns How far real time is between the last simulation step and the next, from 0 to 1. */
+  getStepFraction(): number;
+  /**
+   * @returns The rendered art to draw the hall from now, or undefined for the canvas painters: while
+   * the art is loading, when it is unavailable and in the high-contrast view.
+   */
+  getArt(): ArtLibrary | undefined;
   /**
    * Pushes a HUD snapshot.
    *
@@ -133,11 +182,11 @@ export function create_scene_class(
   bindings: SceneBindings,
   settings: Pick<RuntimeSettings, "quality">,
 ): new () => HawkerSceneHandle {
+  const render_scale = get_render_scale(settings);
   return class HawkerScene extends phaser.Scene {
     private studio?: TextureStudio;
-    private world?: WorldView;
-    private overlay?: OverlayView;
-    private labels?: LabelPool;
+    private views?: SceneViews;
+    private is_following_size = false;
     private dragged = false;
     private dragOrigin = { x: 0, y: 0 };
     private cameraOrigin = { x: 0, y: 0 };
@@ -154,30 +203,21 @@ export function create_scene_class(
         this.textures,
         settings.quality === "standard" ? STANDARD_PIXEL_RATIO : LOWER_END_PIXEL_RATIO,
       );
-      this.labels = new LabelPool((x, y, text, colourValue) =>
-        this.add.text(x, y, text, { ...LABEL_STYLE, color: colourValue }),
-      );
-      const surface = {
-        add: {
-          image: (x: number, y: number, key: string, frame?: string) => this.add.image(x, y, key, frame),
-          graphics: () => this.add.graphics(),
-        },
-      };
-      this.world = new WorldView(surface, this.studio, this.labels);
-      this.overlay = new OverlayView(surface, this.studio);
+      this.views = this.create_views(this.studio);
       // The leading constant lets Vite drop this developer-only hook from production builds.
       if (!IS_PRODUCTION_BUILD && has_dev_query_flag("debug")) {
         (globalThis as { __hawkerScene?: unknown }).__hawkerScene = this;
       }
       this.syncWorldBounds(true);
-      this.cameras.main.setZoom(CAMERA_INITIAL_ZOOM);
+      this.cameras.main.setZoom(CAMERA_INITIAL_ZOOM * render_scale);
+      if (this.views.art) this.syncWorldBounds(true);
       this.input.on("pointermove", (pointer: Phaser.Input.Pointer) => {
         const camera = this.cameras.main;
         const worldPoint = camera.getWorldPoint(pointer.x, pointer.y);
         bindings.setHoverTile(worldToTile(bindings.getMap(), worldPoint));
         if (pointer.isDown) {
           const distance = Math.hypot(pointer.x - this.dragOrigin.x, pointer.y - this.dragOrigin.y);
-          if (distance > 6) this.dragged = true;
+          if (distance > 6 * render_scale) this.dragged = true;
           if (this.dragged) {
             camera.scrollX = this.cameraOrigin.x - (pointer.x - this.dragOrigin.x) / camera.zoom;
             camera.scrollY = this.cameraOrigin.y - (pointer.y - this.dragOrigin.y) / camera.zoom;
@@ -204,12 +244,7 @@ export function create_scene_class(
           _deltaX: number,
           deltaY: number,
         ) => {
-          const next = phaser.Math.Clamp(
-            this.cameras.main.zoom - Math.sign(deltaY) * CAMERA_WHEEL_ZOOM_STEP,
-            CAMERA_MIN_ZOOM,
-            CAMERA_MAX_ZOOM,
-          );
-          this.cameras.main.setZoom(next);
+          this.zoom_by(-Math.sign(deltaY) * CAMERA_WHEEL_ZOOM_STEP);
         },
       );
       this.input.keyboard?.on("keydown", (event: KeyboardEvent) => {
@@ -231,16 +266,95 @@ export function create_scene_class(
         if (movedCursor) this.followBuildCursor();
         this.render(true);
       });
+      // The cursor shows while the game area has the keyboard, also when the game is paused.
+      const refresh = () => this.render(true);
+      for (const type of ["focusin", "focusout"]) bindings.parent.addEventListener(type, refresh);
+      this.events.once("shutdown", () => {
+        for (const type of ["focusin", "focusout"]) {
+          bindings.parent.removeEventListener(type, refresh);
+        }
+      });
       this.render(true);
       bindings.emitHud(true);
     }
 
+    /** Builds the views for the look wanted now: rendered art, or the painters without it. */
+    create_views(studio: TextureStudio): SceneViews {
+      const art = bindings.getArt();
+      const label_style = art ? RENDERED_LABEL_STYLE : LABEL_STYLE;
+      const labels = new LabelPool((x, y, text, colourValue) =>
+        this.add.text(x, y, text, { ...label_style, color: colourValue }),
+      );
+      const surface: WorldSceneSurface = {
+        add: {
+          image: (x: number, y: number, key: string, frame?: string) => this.add.image(x, y, key, frame),
+          graphics: () => this.add.graphics(),
+        },
+      };
+      if (art) {
+        art.attach(this.textures, () => this.render(true));
+        this.follow_size();
+      }
+      if (!art) {
+        const world = new WorldView(surface, studio, labels);
+        return { art, world, overlay: new OverlayView(surface, studio), labels };
+      }
+      const world = new BakedWorldView(surface, art, studio, labels);
+      const get_seat_shift = (object_id: string) => world.get_seat_shift(object_id);
+      const overlay = new OverlayView(surface, studio, { art, get_seat_shift });
+      return { art, world, overlay, labels };
+    }
+
+    /** Keeps the rendered scenery filling the window when its size changes. */
+    follow_size() {
+      if (this.is_following_size) return;
+      this.is_following_size = true;
+      const refit = () => this.syncWorldBounds();
+      this.scale.on("resize", refit);
+      this.events.once("shutdown", () => this.scale.off("resize", refit));
+    }
+
+    zoom_by(delta: number) {
+      this.set_zoom(this.cameras.main.zoom / render_scale + delta);
+      // The labels over rendered art change size with the zoom.
+      if (this.views?.art) this.render(true);
+    }
+
+    /** Sets the zoom within its limits, and never so far out that the scenery's edge shows. */
+    set_zoom(zoom: number) {
+      const camera = this.cameras.main;
+      const is_rendered = this.views?.art !== undefined;
+      const fill = is_rendered
+        ? get_fill_zoom(bindings.getMap(), camera.width / render_scale, camera.height / render_scale)
+        : 0;
+      const smallest = Math.min(Math.max(CAMERA_MIN_ZOOM, fill), CAMERA_MAX_ZOOM);
+      camera.setZoom(phaser.Math.Clamp(zoom, smallest, CAMERA_MAX_ZOOM) * render_scale);
+      if (is_rendered) this.set_bounds();
+    }
+
     syncWorldBounds(centre = false) {
+      const camera = this.cameras.main;
+      // A hall that has shrunk may need a closer zoom to keep the scenery's edge out of sight.
+      if (this.views?.art) this.set_zoom(camera.zoom / render_scale);
+      else this.set_bounds();
+      const { width, height } = bindings.getMap();
+      if (centre) camera.centerOn((width * TILE_SIZE) / 2, (height * TILE_SIZE) / 2);
+    }
+
+    /** Fits the camera bounds to the map at the current zoom. */
+    set_bounds() {
+      const camera = this.cameras.main;
       const map = bindings.getMap();
       const worldWidth = map.width * TILE_SIZE;
       const worldHeight = map.height * TILE_SIZE;
-      this.cameras.main.setBounds(-80, -80, worldWidth + 160, worldHeight + 160);
-      if (centre) this.cameras.main.centerOn(worldWidth / 2, worldHeight / 2);
+      let margin_x = CAMERA_MARGIN;
+      let margin_y = CAMERA_MARGIN;
+      if (this.views?.art) {
+        // A window wider than the hall and its margin gets more margin, so the hall stays centred.
+        margin_x = Math.max(BAKED_CAMERA_MARGIN, (camera.width / camera.zoom - worldWidth) / 2);
+        margin_y = Math.max(BAKED_CAMERA_MARGIN, (camera.height / camera.zoom - worldHeight) / 2);
+      }
+      camera.setBounds(-margin_x, -margin_y, worldWidth + margin_x * 2, worldHeight + margin_y * 2);
     }
 
     followBuildCursor() {
@@ -263,20 +377,31 @@ export function create_scene_class(
       this.lastFrameAt = now;
       const tick = bindings.advanceFrame(frameDelta, now);
       if (tick !== this.lastRenderTick) this.render();
+      // A new step has only been synced so far; its moving parts are drawn here, once per frame.
+      const world = this.views?.world;
+      if (world instanceof BakedWorldView) world.animate(bindings.getStepFraction());
       bindings.emitHud();
     }
 
     render(force = false) {
-      const labels = this.labels;
-      const world = this.world;
-      const overlay = this.overlay;
-      if (!labels || !world || !overlay) return;
+      if (!this.studio || !this.views) return;
       const context = bindings.getRenderContext((x, y, text, colourValue) =>
-        labels.place(x, y, text, colourValue),
+        this.views?.labels.place(x, y, text, colourValue),
       );
       if (!force && context.snapshot.tick === this.lastRenderTick) return;
       this.lastRenderTick = context.snapshot.tick;
-      labels.begin();
+      if (bindings.getArt() !== this.views.art) {
+        const { art, world, overlay, labels } = this.views;
+        world.destroy();
+        overlay.destroy();
+        labels.destroy();
+        art?.detach();
+        this.views = this.create_views(this.studio);
+        this.syncWorldBounds();
+      }
+      const { art, world, overlay, labels } = this.views;
+      const zoom = this.cameras.main.zoom / render_scale;
+      labels.begin(art ? get_rendered_label_scale(zoom) : 1);
       world.sync(context);
       overlay.draw(context);
       labels.end();
@@ -304,7 +429,8 @@ export function create_game(
   settings: RuntimeSettings,
   scene_class: new () => HawkerSceneHandle,
 ): Phaser.Game {
-  return new phaser.Game({
+  const render_scale = get_render_scale(settings);
+  const game = new phaser.Game({
     type: phaser.AUTO,
     parent,
     backgroundColor: BACKDROP_COLOUR,
@@ -313,14 +439,27 @@ export function create_game(
       antialias: true,
       pixelArt: false,
       roundPixels: false,
+      mipmapFilter: "LINEAR_MIPMAP_LINEAR",
+      // Phaser picks a batch's texture by comparing an interpolated number exactly, so parts of a
+      // turning sprite (fan blades) can vanish. One texture per batch leaves nothing to compare.
+      maxTextures: 1,
       powerPreference: settings.quality === "standard" ? "high-performance" : "low-power",
     },
-    scale: {
-      mode: phaser.Scale.RESIZE,
-      width: parent.clientWidth,
-      height: parent.clientHeight,
-      autoCenter: phaser.Scale.CENTER_BOTH,
-    },
+    scale:
+      render_scale === 1
+        ? {
+            mode: phaser.Scale.RESIZE,
+            width: parent.clientWidth,
+            height: parent.clientHeight,
+            autoCenter: phaser.Scale.CENTER_BOTH,
+          }
+        : {
+            // Phaser's own resize mode always draws at CSS resolution, so size the canvas by hand.
+            mode: phaser.Scale.NONE,
+            width: parent.clientWidth * render_scale,
+            height: parent.clientHeight * render_scale,
+            zoom: 1 / render_scale,
+          },
     fps: {
       target: TARGET_FPS,
       limit: settings.quality === "standard" ? STANDARD_FPS_LIMIT : LOWER_END_FPS_LIMIT,
@@ -333,4 +472,13 @@ export function create_game(
     },
     audio: { noAudio: true },
   });
+  if (render_scale !== 1) {
+    const observer = new ResizeObserver(() => {
+      if (parent.clientWidth === 0 || parent.clientHeight === 0) return;
+      game.scale.resize(parent.clientWidth * render_scale, parent.clientHeight * render_scale);
+    });
+    observer.observe(parent);
+    game.events.once("destroy", () => observer.disconnect());
+  }
+  return game;
 }

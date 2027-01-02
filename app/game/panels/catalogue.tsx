@@ -111,7 +111,7 @@ export function BuildPanel({
               onClick={() => onSelectBuildItem(item)}
             >
               <span
-                className={`item-art item-${item.category}${paintedUrl ? " has-painting" : ""}`}
+                className={`item-art item-${item.category}`}
                 data-motif={preview.recipe.motif}
                 data-form={preview.recipe.form}
                 data-material={preview.recipe.material}
@@ -119,7 +119,10 @@ export function BuildPanel({
                 aria-hidden="true"
               >
                 {paintedUrl ? (
-                  <PaintedPreview src={paintedUrl} />
+                  <PaintedPreview
+                    src={paintedUrl}
+                    fallback={<span>{catalogueIcon(item.category)}</span>}
+                  />
                 ) : (
                   <span>{catalogueIcon(item.category)}</span>
                 )}
@@ -252,14 +255,18 @@ export function StallsPanel({
             onClick={() => onSelectBuildItem(stall)}
           >
             <span
-              className={paintedUrl ? "stall-swatch has-painting" : "stall-swatch"}
+              className="stall-swatch"
               data-stall={stall.id.slice("stall.".length)}
               style={{
                 background: `linear-gradient(145deg, ${stall.visual.palette[0]}, ${stall.visual.palette[1]})`,
               }}
               aria-hidden="true"
             >
-              {paintedUrl ? <PaintedPreview src={paintedUrl} /> : catalogueIcon("stall")}
+              {paintedUrl ? (
+                <PaintedPreview src={paintedUrl} fallback={catalogueIcon("stall")} />
+              ) : (
+                catalogueIcon("stall")
+              )}
             </span>
             <span>
               <strong>{localize(stall.nameKey)}</strong>
@@ -293,7 +300,7 @@ export interface SelectionCardProps {
  */
 export function SelectionCard({ selectedContent, previewUrl, onClear }: SelectionCardProps) {
   return (
-    <div className={previewUrl ? "selection-card has-painting" : "selection-card"}>
+    <div className="selection-card">
       <button
         type="button"
         aria-label="Clear selection"

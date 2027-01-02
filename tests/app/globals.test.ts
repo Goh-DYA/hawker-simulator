@@ -124,8 +124,8 @@ describe("global stylesheet", () => {
 
     expect([
       /\.painted-preview\s*\{[^}]*object-fit:\s*contain/.test(styles),
-      /\.catalogue-item \.item-art\.has-painting::before,[\s\S]*?content:\s*none/.test(styles),
-      /\.dish-row \.dish-preview\.has-painting::after\s*\{[^}]*content:\s*none/.test(styles),
+      /\.catalogue-item \.item-art:has\(\.painted-preview\)::before,[\s\S]*?content:\s*none/.test(styles),
+      /\.dish-row \.dish-preview:has\(\.painted-preview\)::after\s*\{[^}]*content:\s*none/.test(styles),
     ]).toEqual([true, true, true]);
   });
 

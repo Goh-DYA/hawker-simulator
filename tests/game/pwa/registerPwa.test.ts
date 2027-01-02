@@ -8,11 +8,19 @@
 import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { ART_MANIFEST_NAME } from "@/src/config/art";
 import {
   activate_waiting_update,
+  registerPwa,
   SW_MESSAGE,
   WARM_CACHE_TIMEOUT_MS,
 } from "@/src/game/pwa/registerPwa";
+
+// The worker is registered only in production builds.
+vi.mock("@/src/config/env", async (load_original) => ({
+  ...(await load_original<typeof import("@/src/config/env")>()),
+  IS_PRODUCTION_BUILD: true,
+}));
 
 const SERVICE_WORKER_SOURCE = readFileSync(
   new URL("../../../public/sw.js", import.meta.url),
@@ -39,19 +47,82 @@ function stub_service_worker(registration: { waiting?: { postMessage(message: un
 }
 
 afterEach(() => {
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 
 describe("service-worker messages", () => {
   it("pins the message type strings and the warm-cache timeout", () => {
     expect([SW_MESSAGE, WARM_CACHE_TIMEOUT_MS]).toEqual([
-      { WARM_CACHE: "WARM_CACHE", ACTIVATE_UPDATE: "ACTIVATE_UPDATE" },
+      { WARM_CACHE: "WARM_CACHE", WARM_ART: "WARM_ART", ACTIVATE_UPDATE: "ACTIVATE_UPDATE" },
       20_000,
     ]);
   });
 
   it.each(Object.values(SW_MESSAGE))("is handled by public/sw.js: %s", (type) => {
     expect(SERVICE_WORKER_SOURCE).toContain(`event.data?.type === "${type}"`);
+  });
+});
+
+describe("registerPwa", () => {
+  const ORIGIN = "https://game.test";
+
+  /** Stub a browser with an active worker that answers every warming request with success. */
+  function stub_browser(resources: readonly string[]) {
+    const posted: { type: string; urls?: string[]; url?: string }[] = [];
+    const active = {
+      postMessage(message: { type: string }, ports: MessagePort[] = []) {
+        posted.push(message);
+        ports[0]?.postMessage({ ok: true, failed: 0 });
+        ports[0]?.close();
+      },
+    };
+    const registration = { active, addEventListener: () => undefined };
+    const serviceWorker = { register: async () => registration, ready: registration };
+    vi.stubGlobal("navigator", { onLine: true, serviceWorker });
+    vi.stubGlobal("location", { origin: ORIGIN });
+    vi.stubGlobal("window", {
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+      setTimeout,
+      clearTimeout,
+    });
+    vi.spyOn(performance, "getEntriesByType").mockReturnValue(
+      resources.map((name) => ({ name }) as PerformanceEntry),
+    );
+    return posted;
+  }
+
+  it("reports offline play without waiting for the art, which it warms separately", async () => {
+    const posted = stub_browser([
+      `${ORIGIN}/_next/app.js`,
+      `${ORIGIN}/art/pages/hall-0.11111111.webp`,
+      `${ORIGIN}/art/welcome.webp`,
+      `${ORIGIN}/icons/badge.11111111.webp`,
+      "https://elsewhere.test/font.woff2",
+    ]);
+    const handlers = {
+      onOfflineReady: vi.fn(),
+      onUpdateReady: vi.fn(),
+      onConnectivityChange: vi.fn(),
+      onOfflineError: vi.fn(),
+    };
+    registerPwa(handlers)();
+    await vi.waitFor(() => expect(posted).toHaveLength(2));
+    expect(posted).toEqual([
+      {
+        type: "WARM_CACHE",
+        urls: [
+          `${ORIGIN}/`,
+          `${ORIGIN}/_next/app.js`,
+          `${ORIGIN}/art/welcome.webp`,
+          `${ORIGIN}/icons/badge.11111111.webp`,
+        ],
+      },
+      { type: "WARM_ART", url: `${ORIGIN}/art/${ART_MANIFEST_NAME}` },
+    ]);
+    expect(handlers.onOfflineReady).toHaveBeenCalledTimes(1);
+    expect(handlers.onOfflineError).not.toHaveBeenCalled();
   });
 });
 

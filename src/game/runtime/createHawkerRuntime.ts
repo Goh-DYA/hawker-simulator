@@ -28,6 +28,12 @@ import { compute_dish_mastery_rank, nutritionVisualKeyForVariant } from "./nutri
 import { visualRecipeForDishVariant } from "./visuals/dish";
 import { placeable_spec, stall_spec } from "./render/world";
 import { load_runtime_save, type LoadedRuntimeSave } from "./saves";
+import {
+  create_art_source,
+  definition_thumbnail,
+  dish_thumbnail,
+  type ArtSource,
+} from "./render/baked/startup";
 import type { LabelSink, OverlayContext } from "./render/context";
 import {
   create_interaction_state,
@@ -40,8 +46,6 @@ import {
   type InteractionContext,
 } from "./interaction";
 import {
-  CAMERA_MAX_ZOOM,
-  CAMERA_MIN_ZOOM,
   create_game,
   create_scene_class,
   LOWER_END_FPS_LIMIT,
@@ -73,6 +77,23 @@ export { customerAtRenderedGridPoint } from "./interaction";
 const HUD_INTERVAL_MS = 220;
 /** Gap between periodic autosaves while the simulation is running. */
 const PERIODIC_SAVE_INTERVAL_MS = 15_000;
+/** Longest wait for the rendered art; after it the painters open the hall and the art takes over. */
+const ART_WAIT_MS = 8_000;
+
+/**
+ * Waits for a promise to resolve, but no longer than a limit.
+ *
+ * @param promise - What to wait for; it must not reject.
+ * @param limit_ms - The longest wait.
+ */
+async function wait_at_most(promise: Promise<void>, limit_ms: number): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const limit = new Promise<void>((resolve) => {
+    timer = setTimeout(resolve, limit_ms);
+  });
+  await Promise.race([promise, limit]);
+  clearTimeout(timer);
+}
 
 /**
  * Creates the hawker centre runtime inside a parent element.
@@ -334,11 +355,72 @@ export async function createHawkerRuntime(
       buildTool: interaction.buildTool,
       selectedBuildId: interaction.selectedBuildId,
       hoverTile: interaction.hoverTile,
+      isMapFocused: options.parent.contains(document.activeElement),
       placementCandidate: (point) => placementCandidate(interaction, point),
     };
   }
 
+  /** Sets up the rendered art in the size of the quality mode, without loading it. */
+  function create_art(base_url: string): ArtSource {
+    const source = create_art_source({
+      base_url,
+      is_half_size: qualityMode !== "standard",
+      get_hall: () => ({
+        stalls: Object.values(session.state.objects).filter(
+          ({ definitionId }) => session.catalog.placeables[definitionId]?.kind === "stall",
+        ),
+        next_guest: session.state.nextCustomerSequence,
+      }),
+      on_ready() {
+        const previous = source === next_art ? art : undefined;
+        if (previous) [art, next_art] = [source, undefined];
+        activeScene?.render(true);
+        // Only now has the scene let go of the pictures it was showing.
+        previous?.stop();
+        options.onArtReady?.();
+      },
+    });
+    return source;
+  }
+
+  /** The rendered art the hall is drawn from, or is waiting for. */
+  let art = options.artBaseUrl ? create_art(options.artBaseUrl) : undefined;
+  /** Art of another size, which takes over from `art` once it has loaded. */
+  let next_art: ArtSource | undefined;
+
+  /** Lets go of the rendered art, and gets ready to load it again. */
+  function renew_art() {
+    if (!options.artBaseUrl) return;
+    next_art?.stop();
+    next_art = undefined;
+    art?.stop();
+    art = create_art(options.artBaseUrl);
+  }
+
+  /** Loads the art in the size of a new quality mode; the hall keeps what it has until then. */
+  function resize_art() {
+    if (!options.artBaseUrl) return;
+    if (highContrast || !art?.get_library()) {
+      renew_art();
+      if (!highContrast) void art?.start();
+      return;
+    }
+    next_art?.stop();
+    next_art = create_art(options.artBaseUrl);
+    void next_art.start();
+  }
+
+  /** @returns The manifest of the art the hall is drawn from; undefined while it is painted. */
+  function get_rendered_manifest() {
+    return highContrast ? undefined : art?.get_library()?.manifest;
+  }
+
+  // The high-contrast view is painted, so its players download the art only if they leave it.
+  if (art && !highContrast) await wait_at_most(art.start(), ART_WAIT_MS);
+
   const HawkerScene = create_scene_class(PhaserRuntime, {
+    getArt: () => (highContrast ? undefined : art?.get_library()),
+    getStepFraction: () => session.state.accumulatorMs / session.state.config.fixedStepMs,
     parent: options.parent,
     initialFrameAt: initial_frame_at,
     getMap: () => session.state.map,
@@ -357,10 +439,7 @@ export async function createHawkerRuntime(
   }, options.settings);
 
   function zoomBy(delta: number) {
-    if (!activeScene) return;
-    activeScene.cameras.main.setZoom(
-      PhaserRuntime.Math.Clamp(activeScene.cameras.main.zoom + delta, CAMERA_MIN_ZOOM, CAMERA_MAX_ZOOM),
-    );
+    activeScene?.zoom_by(delta);
   }
 
   const game = create_game(PhaserRuntime, options.parent, options.settings, HawkerScene);
@@ -369,6 +448,8 @@ export async function createHawkerRuntime(
   const controller: RuntimeController = {
     destroy() {
       game.destroy(true);
+      next_art?.stop();
+      art?.stop();
       activeScene = undefined;
     },
     selectBuildItem(itemId) {
@@ -409,9 +490,11 @@ export async function createHawkerRuntime(
     },
     setSpeed: (next) => setSpeed(interaction_context, next),
     setQuality(quality) {
+      const has_changed = quality !== qualityMode;
       qualityMode = quality;
       runCommand({ type: "set-quality-mode", mode: quality });
       game.loop.setFPSLimit(quality === "standard" ? STANDARD_FPS_LIMIT : LOWER_END_FPS_LIMIT);
+      if (has_changed) resize_art();
       activeScene?.render(true);
     },
     setReducedMotion(enabled) {
@@ -419,8 +502,12 @@ export async function createHawkerRuntime(
       activeScene?.render(true);
     },
     setHighContrast(enabled) {
+      const has_changed = enabled !== highContrast;
       highContrast = enabled;
       activeScene?.render(true);
+      // The painted view needs none of the art's memory.
+      if (has_changed && enabled) renew_art();
+      if (!enabled) void art?.start();
     },
     setDebugOverlay(enabled) {
       debugOverlay = enabled;
@@ -671,6 +758,10 @@ export async function createHawkerRuntime(
       return accepted;
     },
     renderPreview(definitionId) {
+      const manifest = get_rendered_manifest();
+      if (manifest && options.artBaseUrl) {
+        return definition_thumbnail(options.artBaseUrl, manifest, definitionId);
+      }
       const definition = session.catalog.placeables[definitionId];
       const visual = session.visuals[definitionId];
       if (!activeScene || !definition || !visual) return undefined;
@@ -683,6 +774,11 @@ export async function createHawkerRuntime(
       );
     },
     renderDishPreview(dishId, variantId) {
+      const manifest = get_rendered_manifest();
+      if (manifest && options.artBaseUrl) {
+        const served = variantId ?? session.activeDishVariants[dishId];
+        return dish_thumbnail(options.artBaseUrl, manifest, dishId, served);
+      }
       const dish = DISH_BY_ID.get(dishId);
       if (!activeScene || !dish) return undefined;
       const visualKey = nutritionVisualKeyForVariant(dishId, variantId ?? session.activeDishVariants[dishId]);

@@ -149,6 +149,39 @@ export class TextureStudio {
     for (const key of [...this.painted.keys()]) this.release(key);
   }
 
+  /**
+   * Paints a texture pixel by pixel, reusing it while its size stays the same.
+   *
+   * @param key - The texture key.
+   * @param width - Width in pixels.
+   * @param height - Height in pixels.
+   * @param paint - Fills the RGBA bytes.
+   */
+  paint_canvas(
+    key: string,
+    width: number,
+    height: number,
+    paint: (pixels: Uint8ClampedArray) => void,
+  ): void {
+    const known = this.sources.get(key);
+    const is_fitting = known?.canvas.width === width && known.canvas.height === height;
+    const texture = is_fitting ? known : this.create_texture(key, width, height, 1);
+    if (!texture) return;
+    const image = texture.context.createImageData(width, height);
+    paint(image.data);
+    texture.context.putImageData(image, 0, 0);
+    texture.refresh();
+  }
+
+  /**
+   * Removes a texture made by {@link paint_canvas}.
+   *
+   * @param key - The texture key.
+   */
+  release_canvas(key: string): void {
+    if (this.sources.delete(key) && this.textures.exists(key)) this.textures.remove(key);
+  }
+
   private readonly sources = new Map<string, StudioCanvasTexture>();
 
   private create_texture(

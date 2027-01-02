@@ -12,6 +12,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
+import { catalogueIcon } from "@/app/game/display";
 import { BuildPanel, SelectionCard, StallsPanel } from "@/app/game/panels/catalogue";
 import { PLACEABLES, STALLS } from "@/src/content";
 import type { RuntimeSnapshot } from "@/src/game/runtime/types";
@@ -125,9 +126,8 @@ describe("BuildPanel", () => {
     // The painted card drops its glyph; the other card keeps it.
     expect([
       count_occurrences(html, PAINTED_IMAGE),
-      count_occurrences(html, `class="item-art item-${PLACEABLES[0]!.category} has-painting"`),
       count_occurrences(html, 'aria-hidden="true"><span>'),
-    ]).toEqual([1, 1, 1]);
+    ]).toEqual([1, 1]);
   });
 });
 
@@ -184,9 +184,9 @@ describe("StallsPanel", () => {
 
     expect([
       count_occurrences(html, PAINTED_IMAGE),
-      count_occurrences(html, 'class="stall-swatch has-painting"'),
       count_occurrences(html, 'class="stall-swatch"'),
-    ]).toEqual([1, 1, STALLS.length - 1]);
+      count_occurrences(html, catalogueIcon("stall")),
+    ]).toEqual([1, STALLS.length, STALLS.length - 1]);
   });
 });
 
@@ -215,7 +215,7 @@ describe("SelectionCard", () => {
     );
 
     expect(html).toContain(
-      `<div class="selection-card has-painting"><button type="button" aria-label="Clear selection">×</button><span class="selection-art" aria-hidden="true">${PAINTED_IMAGE}</span>`,
+      `<div class="selection-card"><button type="button" aria-label="Clear selection">×</button><span class="selection-art" aria-hidden="true">${PAINTED_IMAGE}</span>`,
     );
   });
 

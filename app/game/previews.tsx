@@ -1,25 +1,27 @@
 /**
- * Painted thumbnails for the HUD: what to ask the runtime to paint, and how to show it.
+ * Thumbnails for the HUD: what to ask the runtime for, and how to show it.
  *
- * The runtime controller paints a buildable definition or a dish serving with the world's own
- * painters and returns a PNG data URL (`renderPreview` and `renderDishPreview`); the UI never
- * imports render or art code. `collect_preview_requests` lists the thumbnails the open panel
- * shows, `preview_key` names each one in the cache that `usePaintedPreviews` (in `hooks.ts`)
- * fills, and `PaintedPreview` renders a painted data URL as a decorative image. A surface
- * keeps its former glyph or CSS preview while its thumbnail is not painted yet.
+ * The runtime controller finds the picture of a buildable definition or a dish serving
+ * (`renderPreview` and `renderDishPreview`): the address of a rendered file, or a PNG data URL
+ * from the canvas painters. The UI never imports render or art code. `collect_preview_requests`
+ * lists the thumbnails the open panel shows, `preview_key` names each one in the cache that
+ * `usePaintedPreviews` (in `hooks.ts`) fills, and `PaintedPreview` shows one as a decorative
+ * image. A surface keeps its glyph or CSS preview while its thumbnail is missing or fails to load.
  */
+import { useState, type ReactNode } from "react";
+
 import { DISHES, STALLS, type PlaceableDefinition } from "@/src/content";
 import type { RuntimeNutritionFamilySummary } from "@/src/game/runtime/types";
 import type { Panel } from "./display";
 
-/** A thumbnail the runtime paints: a placeable or stall definition, or a dish in one variant. */
+/** A thumbnail the runtime can find: a placeable or stall definition, or a dish in one variant. */
 export type PreviewRequest =
   | { readonly kind: "definition"; readonly id: string }
   | { readonly kind: "dish"; readonly id: string; readonly variantId?: string };
 
 /**
- * Painted thumbnails as PNG data URLs, keyed by {@link preview_key}. An empty string marks a
- * thumbnail that could not be painted, which keeps its fallback.
+ * Image addresses of thumbnails, keyed by {@link preview_key}. An empty string marks a thumbnail
+ * that could not be painted, which keeps its fallback.
  */
 export type PreviewUrls = Readonly<Record<string, string>>;
 
@@ -97,20 +99,31 @@ export function collect_preview_requests(view: PreviewView): PreviewRequest[] {
 
 /** The props of {@link PaintedPreview}. */
 export interface PaintedPreviewProps {
-  /** The painted PNG data URL. */
+  /** The image address: a rendered file or a painted PNG data URL. */
   readonly src: string;
+  /** Shown instead when the image cannot be loaded; nothing when left out. */
+  readonly fallback?: ReactNode;
 }
 
 /**
- * Render a painted thumbnail as a decorative image; the surrounding control carries the name.
+ * Show a thumbnail as a decorative image, or its fallback when the image cannot be loaded; the surrounding control carries the name.
  *
  * @param props - See {@link PaintedPreviewProps}.
- * @returns The image.
+ * @returns The image or the fallback.
  */
-export function PaintedPreview({ src }: PaintedPreviewProps) {
+export function PaintedPreview({ src, fallback }: PaintedPreviewProps) {
+  const [failed_src, set_failed_src] = useState<string>();
+  if (failed_src === src) return fallback;
   return (
-    // A painted data URL is already sized for the HUD, so next/image would only add a wrapper.
+    // Every thumbnail is already sized for the HUD, so next/image would only add a wrapper.
     // eslint-disable-next-line @next/next/no-img-element
-    <img className="painted-preview" src={src} alt="" draggable={false} decoding="async" />
+    <img
+      className="painted-preview"
+      src={src}
+      alt=""
+      draggable={false}
+      decoding="async"
+      onError={() => set_failed_src(src)}
+    />
   );
 }

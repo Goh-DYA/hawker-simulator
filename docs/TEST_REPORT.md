@@ -1,12 +1,33 @@
 # Test Report
 
-Report date: 2026-11-02
-Build/commit: Content `1.8.0` working source; working source validated with Node.js `v22.22.0`; commit/publication record pending
+Report date: 2027-01-02
+Build/commit: Content `1.8.0` working source with the rendered art; working source validated with Node.js `v22.24.0`; commit/publication record pending
 Release verdict: **NO-GO pending exact-production browser/offline QA and required human reviews**
 
 This document owns the dated test and gate evidence; other documents link here instead of restating results (see the [documentation index](README.md)). Release blockers are listed in [KNOWN_ISSUES.md](KNOWN_ISSUES.md), and content counts in [CONTENT_CATALOGUE.md](design/CONTENT_CATALOGUE.md#roster-counts).
 
 Scope note: this report records the content `1.8.0` working-source gate, retains the content `1.7.0`, `1.6.0`, `1.5.0`, `1.4.0` and `1.3.0` gates as previous records, and retains the earlier content `1.2.0` evidence below as a labelled historical baseline. Working-source builds and a targeted development-browser pass are not exact-production, offline, performance, or human-review evidence.
+
+## Rendered-art validation
+
+The hall, stalls, furniture, food and people are drawn from sprites rendered in 3D ([ADR 0011](decisions/0011-rendered-sprite-art.md)). Content, saves and the simulation are unchanged.
+
+| Check | Result |
+|---|---|
+| Date and Node.js version | 2027-01-02, Node.js `v22.24.0` (Linux) |
+| `npm run typecheck`, `npm run lint`, `CI=true npx vitest run`, `npm run build`, `npm run test:ssr` (the steps of `test:release`) | **Pass**: typecheck, lint with no warnings, 127 Vitest files / 1,646 tests (1 skipped: the gallery-fixture generator), Vinext build, 2 rendered-output/offline-shell assertions |
+| `npm run build:vercel` (native Next.js Vercel build) | **Pass on the second run**. The first run compiled, then Next.js 16.4.3 exited with an error to announce its own security advisories |
+| `npm audit --omit=dev --audit-level=high` | **Pass**, with two moderate findings: `next` 16.4.3 (fixed in 16.5.3) and the `semver` inside `sharp` |
+| `ruff check`, `ruff format --check` and `mypy` on `tools/bake/` | **Pass** |
+| Service-worker build ID (Linux build) | `c87a4b9bd2d2` |
+| `benchmark-80-agents` mean and p95 per fixed step | 0.111 ms and 0.125 ms |
+| Size of `public/art/` | 19.6 MB in 126 sprite groups |
+| Art loaded before the starter hall opens | 6.9 MB, against a budget of 2 MB |
+| Texture pixels in use on standard quality | 42 million in the starter hall and 67 million in a full hall with 16 stalls, about 220 MB and 360 MB with mipmaps, against a budget of 128 MB; lower-end mode uses a quarter of the art's share, and the high-contrast view holds none of it |
+
+The download and memory figures exceed the [budgets](TEST_PLAN.md#budgets), which were set when the world was painted in the browser. Whether they hold on real devices is unmeasured.
+
+A development-browser pass (Chromium with a software renderer) looked at the small and the full-size hall at midday, dusk and night, at 1x and 2x pixel density, and at a phone-sized viewport; played the tutorial, building and an open centre; and compared bursts of 40 consecutive frames for flicker. The only abrupt change found was a guest turning a quarter in one frame. A second pass on 2027-01-02 switched high contrast on and off in a full hall, changed the quality mode while playing, blocked the art at the start and let it recover, moved the tile cursor with the keyboard, and found no missing texture. That renderer ran at 3 to 15 frames a second, which says nothing about real hardware: the frame rate on a graphics card or a phone and offline play in a real browser remain unmeasured, and no person has reviewed the art.
 
 ## Content `1.8.0` working-source validation
 

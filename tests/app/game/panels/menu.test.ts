@@ -226,10 +226,9 @@ describe("MenuPanel", () => {
     );
 
     expect([
-      count_occurrences(html, 'class="dish-preview has-painting"'),
       count_occurrences(html, '<img class="painted-preview" src="data:image/png;base64,UEFJTlRFRA=="'),
       count_occurrences(html, '<i class="dish-preview-portion">'),
-    ]).toEqual([1, 1, rows.length - 1]);
+    ]).toEqual([1, rows.length - 1]);
   });
 
   it("shows no menu when the chosen stall ID matches no stall", () => {

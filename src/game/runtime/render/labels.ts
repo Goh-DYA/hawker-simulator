@@ -19,6 +19,7 @@ export interface PoolText {
   setColor(colour: string): unknown;
   setVisible(visible: boolean): unknown;
   setOrigin(x: number, y: number): unknown;
+  setScale(scale: number): unknown;
   setDepth(depth: number): unknown;
   destroy(): void;
 }
@@ -37,6 +38,33 @@ export const LABEL_STYLE: Phaser.Types.GameObjects.Text.TextStyle = {
   padding: { x: 5, y: 2 },
 };
 
+/** Height of the print over rendered art, in world pixels. */
+const RENDERED_PRINT = 9;
+/** The smallest that print may appear on the player's screen, in CSS pixels. */
+const SMALLEST_PRINT = 10;
+
+/** The label style over rendered art: small print on dark film, drawn fine enough to zoom into. */
+export const RENDERED_LABEL_STYLE: Phaser.Types.GameObjects.Text.TextStyle = {
+  ...LABEL_STYLE,
+  fontSize: `${RENDERED_PRINT}px`,
+  backgroundColor: "#142a26d9",
+  padding: { x: 5, y: 2.5 },
+  resolution: 4,
+};
+/** Label text over rendered art, plain and as a warning. */
+export const RENDERED_LABEL_INK = "#fff4dc";
+export const RENDERED_LABEL_WARNING = "#ffb09a";
+
+/**
+ * Decides how much to enlarge the labels over rendered art so they stay readable from far away.
+ *
+ * @param zoom - CSS pixels per world pixel.
+ * @returns The scale, 1 when the camera is close enough.
+ */
+export function get_rendered_label_scale(zoom: number): number {
+  return Math.max(1, SMALLEST_PRINT / (RENDERED_PRINT * zoom));
+}
+
 interface PooledLabel {
   readonly text: PoolText;
   x: number;
@@ -44,6 +72,7 @@ interface PooledLabel {
   content: string;
   colour: string;
   isVisible: boolean;
+  scale: number;
 }
 
 /**
@@ -52,15 +81,21 @@ interface PooledLabel {
 export class LabelPool {
   private readonly labels: PooledLabel[] = [];
   private used = 0;
+  private scale = 1;
 
   /**
    * @param create - Creates a new text object when the pool runs out.
    */
   constructor(private readonly create: TextFactory) {}
 
-  /** Starts a render: every label becomes available again. */
-  begin(): void {
+  /**
+   * Starts a render: every label becomes available again.
+   *
+   * @param scale - Size of this render's labels compared with their style.
+   */
+  begin(scale = 1): void {
     this.used = 0;
+    this.scale = scale;
   }
 
   /**
@@ -77,7 +112,7 @@ export class LabelPool {
       const text = this.create(x, y, content, colour);
       text.setOrigin(0.5, 0.5);
       text.setDepth(DEPTH_LABELS);
-      label = { text, x, y, content, colour, isVisible: true };
+      label = { text, x, y, content, colour, isVisible: true, scale: 1 };
       this.labels.push(label);
     } else {
       if (label.x !== x || label.y !== y) {
@@ -97,6 +132,10 @@ export class LabelPool {
         label.text.setVisible(true);
         label.isVisible = true;
       }
+    }
+    if (label.scale !== this.scale) {
+      label.text.setScale(this.scale);
+      label.scale = this.scale;
     }
     this.used += 1;
   }

@@ -26,6 +26,7 @@ import { createHawkerRuntime } from "@/src/game/runtime/createHawkerRuntime";
 import type {
   RuntimeController,
   RuntimeEvent,
+  RuntimeOptions,
   RuntimeSettings,
   RuntimeSnapshot,
 } from "@/src/game/runtime/types";
@@ -54,7 +55,7 @@ const FAKE_PARENT_HEIGHT = 720;
 const RENDER_NUMBER_PRECISION = 15;
 
 /** Default player settings of the `HawkerSimulator` component. */
-const TEST_SETTINGS: RuntimeSettings = {
+export const TEST_SETTINGS: RuntimeSettings = {
   quality: "standard",
   reducedMotion: false,
   highContrast: false,
@@ -158,6 +159,12 @@ export class FakeParent extends StubElement {
   focus(): void {
     this.focusCount += 1;
   }
+
+  /** Accept a listener and ignore it: the stub's focus never moves. */
+  addEventListener(): void {}
+
+  /** Accept the removal of a listener. */
+  removeEventListener(): void {}
 }
 
 /** A recorded call on a stub. */
@@ -183,6 +190,17 @@ export class StubEventEmitter {
   on(event: string, handler: StubHandler): this {
     (this.handlers[event] ??= []).push(handler);
     return this;
+  }
+
+  /**
+   * Register `handler` for the first `event`; the stub never needs to take it off again.
+   *
+   * @param event - The event name.
+   * @param handler - The handler to record.
+   * @returns This emitter.
+   */
+  once(event: string, handler: StubHandler): this {
+    return this.on(event, handler);
   }
 
   /**
@@ -215,6 +233,8 @@ export interface StubWorldView {
 /** Stand-in for `cameras.main`: keeps zoom and scroll, and records every setter call. */
 export class StubCamera {
   zoom = 1;
+  readonly width = FAKE_PARENT_WIDTH;
+  readonly height = FAKE_PARENT_HEIGHT;
   scrollX = 0;
   scrollY = 0;
   readonly worldView: StubWorldView = {
@@ -445,6 +465,15 @@ export class StubText {
   }
 
   /**
+   * @param scale - Size compared with the style.
+   * @returns This text.
+   */
+  setScale(scale: number): this {
+    render_log.record("text", "setScale", [scale]);
+    return this;
+  }
+
+  /**
    * @param depth - Render depth.
    * @returns This text.
    */
@@ -571,6 +600,30 @@ export class StubTextureManager {
   }
 
   /**
+   * Add a loaded picture as a texture.
+   *
+   * @param key - The texture key.
+   * @param source - The picture; only its size is read.
+   * @returns The texture.
+   */
+  addImage(key: string, source: { width: number; height: number }): StubCanvasTexture {
+    const texture = new StubCanvasTexture(key, source.width, source.height);
+    this.textures.set(key, texture);
+    return texture;
+  }
+
+  /**
+   * Add a drawn canvas as a texture.
+   *
+   * @param key - The texture key.
+   * @param source - The canvas; only its size is read.
+   * @returns The texture.
+   */
+  addCanvas(key: string, source: { width: number; height: number }): StubCanvasTexture {
+    return this.addImage(key, source);
+  }
+
+  /**
    * Remove a texture.
    *
    * @param key - The texture key.
@@ -609,6 +662,8 @@ export class StubScene {
   readonly textures = new StubTextureManager();
   readonly cameras = { main: new StubCamera() };
   readonly input = new StubInput();
+  readonly scale = new StubEventEmitter();
+  readonly events = new StubEventEmitter();
 
   /**
    * @param config - The scene config the runtime passes to `super`.
@@ -778,11 +833,13 @@ export interface TestRuntime {
  * scene exists. Call `boot()` before `step_frame()`.
  *
  * @param initial_states - Save candidates, newest first, as the page passes them.
+ * @param overrides - Runtime options that differ from the defaults, such as the art folder.
  * @returns The runtime, its stub game, and arrays that collect its snapshots, events and saves.
  * @throws Error If {@link install_runtime_stubs} has not run in this test.
  */
 export async function create_test_runtime(
   initial_states?: readonly unknown[],
+  overrides: Partial<RuntimeOptions> = {},
 ): Promise<TestRuntime> {
   if (performance_spy === undefined) {
     throw new Error("Call install_runtime_stubs() before create_test_runtime()");
@@ -806,6 +863,7 @@ export async function create_test_runtime(
     onPersistentChange: (state) => {
       saves.push(state);
     },
+    ...overrides,
   });
   const game = created_games[games_before];
   if (game === undefined) throw new Error("createHawkerRuntime did not construct a game");
