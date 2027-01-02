@@ -50,7 +50,7 @@ The launch content counts are the one exception. These requirement and evidence 
 - [ADR 0002](decisions/0002-art-style-and-perspective.md): art style and perspective.
 - [ADR 0003](decisions/0003-local-first-persistence-and-offline.md): local-first persistence and offline operation.
 - [ADR 0004](decisions/0004-simulation-and-ui-boundaries.md): simulation and UI boundaries.
-- [ADR 0005](decisions/0005-painted-sprite-rendering.md): painted sprite rendering, now the fallback view.
+- [ADR 0005](decisions/0005-painted-sprite-rendering.md): painted sprite rendering, now the fallback and high-contrast view.
 - [ADR 0006](decisions/0006-seeded-neighbourhood-and-save-v5.md): seeded neighbourhood and save schema V5.
 - [ADR 0007](decisions/0007-guideline-anchored-nutrition-ratings.md): guideline-anchored nutrition ratings and realistic hawker servings.
 - [ADR 0008](decisions/0008-snack-basis-edible-density-and-source-plausibility.md): snack basis, edible-portion density and source plausibility rules.

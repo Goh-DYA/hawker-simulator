@@ -45,7 +45,7 @@ Every stall, placeable, person, dish and piece of the building is a 3D model in 
 - **Food.** Each dish is modelled from its ingredients in the ware it is served in, at three stages from full to nearly finished. The menu boards and the HUD use photographs of the same models.
 - **Motion.** People move between simulation ticks at the display's frame rate, with a twelve-frame walk whose stride follows the ground covered. Fans, water, steam and the light on the hall move by the simulation clock, so pausing freezes them, and reduced motion holds them still.
 - **On-map guidance.** Queue lines, reserved seats and waiting times are drawn on the floor, as tape and rings under people's feet. Only the symbols that ask something of the player float above a guest's head; selecting a guest shows theirs at any time.
-- **Rotation.** Every rotation is rendered on its own, because the light does not turn with the object.
+- **Rotation.** Every rotation that looks different is rendered on its own, because the light does not turn with the object. A round stool has one picture and a plain bench two.
 
 `tools/bake/README.md` explains how to bake and pack. The rest of this document describes the painted view where it says so, and both views otherwise.
 
