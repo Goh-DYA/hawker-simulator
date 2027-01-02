@@ -592,10 +592,10 @@ function comparisonText(
 /**
  * Renders the Variant Lab, the modal where the player picks which variant a dish serves.
  *
- * The dialog traps focus while open and closes on Escape. Each variant shows its painted
- * serving once `variantPreview` returns one.
+ * The dialog traps focus while open and closes on Escape. Each variant shows a
+ * picture of its serving once `variantPreview` returns one.
  *
- * @param props - The dish name, its variant family, the painted servings and the choose and
+ * @param props - The dish name, its variant family, the serving pictures and the choose and
  *   close callbacks.
  * @returns The modal dialog.
  */
@@ -608,7 +608,7 @@ export function VariantLabDialog({
 }: {
   readonly dishName: string;
   readonly family: NutritionFamilyView;
-  /** The painted serving of a variant as a data URL, while one is available. */
+  /** The address of a picture of a variant's serving, while one is available. */
   variantPreview?(variantId: string): string | undefined;
   onChoose(variantId: string): void;
   onClose(): void;

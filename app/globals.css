@@ -15,7 +15,6 @@
   --blue: #5b8ea1;
   --outline: #cfc3af;
   /* "Kopitiam Noon" materials, shared with the world's painters (docs/design/VISUAL_OVERHAUL_PLAN.md). */
-  --plaster: #f4e7d3;
   --terrazzo-chip: #d9c7a8;
   --terrazzo-dark: #b9a58a;
   --terrazzo-light: #e9decb;
@@ -2040,8 +2039,8 @@ kbd {
   user-select: none;
 }
 
-.catalogue-item .item-art.has-painting,
-.stall-card .stall-swatch.has-painting,
+.catalogue-item .item-art:has(.painted-preview),
+.stall-card .stall-swatch:has(.painted-preview),
 .selection-card > .selection-art,
 .nutrition-variant-list .variant-preview {
   background: linear-gradient(180deg, #f3ecdf, #ddd2bd);
@@ -2049,21 +2048,21 @@ kbd {
   text-shadow: none;
 }
 
-.catalogue-item .item-art.has-painting {
+.catalogue-item .item-art:has(.painted-preview) {
   grid-template-rows: minmax(0, 1fr);
   padding: 5px 6px 4px;
 }
 
-.catalogue-item .item-art.has-painting::before,
-.catalogue-item .item-art.has-painting::after,
-.stall-card .stall-swatch.has-painting::before,
-.stall-card .stall-swatch.has-painting::after,
-.dish-row .dish-preview.has-painting::before,
-.dish-row .dish-preview.has-painting::after {
+.catalogue-item .item-art:has(.painted-preview)::before,
+.catalogue-item .item-art:has(.painted-preview)::after,
+.stall-card .stall-swatch:has(.painted-preview)::before,
+.stall-card .stall-swatch:has(.painted-preview)::after,
+.dish-row .dish-preview:has(.painted-preview)::before,
+.dish-row .dish-preview:has(.painted-preview)::after {
   content: none;
 }
 
-.catalogue-item[aria-label*="locked"] .item-art.has-painting .painted-preview {
+.catalogue-item[aria-label*="locked"] .item-art:has(.painted-preview) .painted-preview {
   filter: saturate(0.65) opacity(0.88);
 }
 
@@ -2272,11 +2271,11 @@ kbd {
   filter: drop-shadow(0 2px 0 rgb(78 62 43 / 22%));
 }
 
-.menu-dish-row:has(.dish-preview.has-painting) {
+.menu-dish-row:has(.dish-preview .painted-preview) {
   grid-template-columns: 48px minmax(0, 1fr);
 }
 
-.dish-row .dish-preview.has-painting {
+.dish-row .dish-preview:has(.painted-preview) {
   width: 48px;
   height: 48px;
   overflow: hidden;
@@ -3134,7 +3133,7 @@ kbd {
   border-radius: var(--radius-sm);
 }
 
-.selection-card.has-painting .utility-card {
+.selection-card:has(.painted-preview) .utility-card {
   clear: both;
 }
 
@@ -4241,9 +4240,9 @@ kbd {
   outline-offset: 1px;
 }
 
-[data-contrast="high"] .catalogue-item .item-art.has-painting,
-[data-contrast="high"] .stall-card .stall-swatch.has-painting,
-[data-contrast="high"] .dish-row .dish-preview.has-painting,
+[data-contrast="high"] .catalogue-item .item-art:has(.painted-preview),
+[data-contrast="high"] .stall-card .stall-swatch:has(.painted-preview),
+[data-contrast="high"] .dish-row .dish-preview:has(.painted-preview),
 [data-contrast="high"] .selection-card > .selection-art,
 [data-contrast="high"] .nutrition-variant-list .variant-preview {
   box-shadow: inset 0 0 0 2px #3b3328;

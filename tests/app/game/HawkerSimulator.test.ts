@@ -796,9 +796,9 @@ describe("HawkerSimulator painted thumbnails", () => {
     const card = within(panel).getByRole("button", { name: "Compact Square Table, $90" });
 
     expect({
-      painted: card.querySelector(".item-art.has-painting img")?.getAttribute("src"),
+      painted: card.querySelector(".item-art img.painted-preview")?.getAttribute("src"),
       glyph: card.querySelector(".item-art > span")?.textContent,
-      others_painted: panel.querySelectorAll(".has-painting").length,
+      others_painted: panel.querySelectorAll(".painted-preview").length,
     }).toEqual({ painted: "data:image/png;base64,VEFCTEU=", glyph: undefined, others_painted: 1 });
   });
 
