@@ -168,10 +168,10 @@ describe("BakedWorldView", () => {
       status === "eating" && stateElapsedMs > 1_500;
     let state = open_stalls(harness.session.state);
     // Guests slide to their table over several steps, so the steps in between are drawn too.
-    while (!list_guests(state).some(is_eating)) {
-      state = stepSimulation(state);
-      harness.view.sync(harness.get_context(state));
-    }
+    state = run_until(state, (now) => {
+      harness.view.sync(harness.get_context(now));
+      return list_guests(now).some(is_eating);
+    });
     const diner = list_guests(state).find(is_eating)!;
     harness.show(state, { selectedCustomerId: diner.id });
     const [ring] = harness.scene.circles;
@@ -188,6 +188,29 @@ describe("BakedWorldView", () => {
       })
       .filter(({ x, y }) => Math.hypot(x - ring!.x, y - ring!.y) < 0.01);
     expect(art_sprite).toHaveLength(1);
+  });
+
+  it("moves people evenly when one picture covers several steps", async () => {
+    const harness = await create_harness();
+    const is_walking = ({ status, path, pathIndex }: Customer) =>
+      status === "walking-to-seat" && path.length - pathIndex > 8;
+    let state = run_until(open_stalls(harness.session.state), (now) =>
+      list_guests(now).some(is_walking),
+    );
+    const walker = list_guests(state).find(is_walking)!;
+    const places: { x: number; y: number }[] = [];
+    // Ten times the speed at 60 frames a second: now one step to a picture, now two.
+    for (let frame = 1, steps = 0; frame <= 9; frame += 1) {
+      const now = (frame * 10) / 6;
+      for (; steps < Math.floor(now); steps += 1) state = stepSimulation(state);
+      harness.show(state, { selectedCustomerId: walker.id }, now % 1);
+      places.push({ ...harness.scene.circles.at(-1)! });
+    }
+    const strides = places.slice(3).map(({ x, y }, index) => {
+      const before = places[index + 2]!;
+      return Math.hypot(x - before.x, y - before.y);
+    });
+    expect(Math.min(...strides)).toBeGreaterThan(Math.max(...strides) * 0.6);
   });
 
   it("holds everyone still at their place when motion is reduced", async () => {

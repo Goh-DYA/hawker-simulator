@@ -17,6 +17,7 @@ import type { ArtLibrary } from "./library";
 import { sync_objects } from "./objects";
 import { PeopleView } from "./people";
 import { SceneryView } from "./scenery";
+import type { SeatShift } from "./seating";
 import { Stage } from "./stage";
 
 /**
@@ -29,6 +30,8 @@ export class BakedWorldView {
   private readonly sales = new SaleTags();
   private readonly light: LightView;
   private last_tick = -1;
+  /** Simulation steps between the last two syncs that moved on: several at high game speed. */
+  private span = 1;
   /** True after a sync, until the art it no longer needs has been let go. */
   private is_collection_due = false;
 
@@ -62,7 +65,10 @@ export class BakedWorldView {
     this.stage.begin(context);
     this.scenery.sync(context);
     sync_objects(this.stage, context);
-    this.people.sync(context, tick !== this.last_tick);
+    // A clock that runs backwards belongs to another game, which starts afresh.
+    const steps = this.last_tick < 0 || tick < this.last_tick ? 1 : tick - this.last_tick;
+    if (steps > 0) this.span = steps;
+    this.people.sync(context, steps);
     sync_left_trays(this.stage, context);
     this.sales.sync(this.stage, context);
     this.light.sync(this.stage, context, this.scenery.get_lamps());
@@ -79,13 +85,23 @@ export class BakedWorldView {
   animate(fraction: number): void {
     const share = this.stage.is_reduced ? 1 : fraction;
     const clock = this.last_tick - 1 + share;
-    this.people.animate(clock, share);
+    this.people.animate(clock, 1 - (1 - share) / this.span);
     draw_fans(this.stage, clock);
     draw_steam(this.stage, clock);
     this.stage.moving.sweep();
     // Only now has everything in the picture been asked for since the sync.
     if (this.is_collection_due) this.art.collect_unused();
     this.is_collection_due = false;
+  }
+
+  /**
+   * Finds how far a placed object is drawn from its place on the grid.
+   *
+   * @param object_id - The object.
+   * @returns The offset, in world pixels.
+   */
+  get_seat_shift(object_id: string): SeatShift {
+    return this.stage.get_seat_shift(object_id);
   }
 
   /** Destroys every sprite and releases the painted textures. */

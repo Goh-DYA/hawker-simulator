@@ -186,8 +186,15 @@ export class ArtLibrary {
     for (const group of this.groups.values()) this.register(group);
   }
 
-  /** Forgets the texture manager and everything in it, when its scene is destroyed. */
+  /**
+   * Takes every texture out of the scene again, when the scene goes or shows another look. The art
+   * has to be loaded again before the library can draw.
+   */
   detach(): void {
+    const { textures } = this;
+    for (const key of [...this.groups.values()].flatMap((group) => group.textures)) {
+      if (textures?.exists(key)) textures.remove(key);
+    }
     this.textures = undefined;
     this.on_arrival = undefined;
     this.sprites.clear();
@@ -298,7 +305,8 @@ export class ArtLibrary {
   private request(group: Group): void {
     const now = this.options.now();
     group.last_used = now;
-    if (now < group.retry_at) return;
+    const is_here_or_coming = group.textures.length > 0 || group.pictures || group.job;
+    if (is_here_or_coming || now < group.retry_at) return;
     // `load` has already logged the failure, and the next request after the pause tries again.
     this.load(group).catch(() => undefined);
   }

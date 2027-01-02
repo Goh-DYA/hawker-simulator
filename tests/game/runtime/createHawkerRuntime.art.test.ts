@@ -30,6 +30,8 @@ const MANIFEST_TEXT = readFileSync(
 
 /** Whether the stub server answers; a test turns it off to play offline. */
 let is_online = true;
+/** Part of the address of the pages it has lost. */
+let lost_pages: string | undefined;
 
 /** Stands in for the browser's image element. */
 class StubImage {
@@ -39,13 +41,14 @@ class StubImage {
   readonly height = 2048;
 
   async decode(): Promise<void> {
-    if (!is_online) throw new Error("offline");
+    if (!is_online || (lost_pages && this.src.includes(lost_pages))) throw new Error("offline");
   }
 }
 
 beforeEach(() => {
   install_runtime_stubs();
   is_online = true;
+  lost_pages = undefined;
   vi.stubGlobal("Image", StubImage);
   vi.stubGlobal(
     "fetch",
@@ -61,9 +64,15 @@ afterEach(() => {
   restore_runtime_stubs();
 });
 
-/** Tells which look the scene shows, from the textures it holds. */
-function is_rendered(runtime: TestRuntime): boolean {
-  return runtime.controller.renderPreview(STOOL_ID)?.startsWith(ART_BASE_URL) ?? false;
+/**
+ * Tells which look the scene shows, from the textures it holds, and checks that the catalogue
+ * shows its thumbnails in the same one.
+ */
+function is_rendered(runtime: TestRuntime, scene: RuntimeScene): boolean {
+  const has_art = scene.textures.exists("ground:hall");
+  const thumbnail = runtime.controller.renderPreview(STOOL_ID);
+  expect(thumbnail?.startsWith(ART_BASE_URL)).toBe(has_art);
+  return has_art;
 }
 
 /** Plays until a label floats over the hall, then reads what it is printed on. */
@@ -85,8 +94,7 @@ describe("rendered art in the runtime", () => {
     });
     const scene = runtime.boot();
     expect(on_ready).toHaveBeenCalledTimes(1);
-    expect(is_rendered(runtime)).toBe(true);
-    expect(scene.textures.exists("ground:hall")).toBe(true);
+    expect(is_rendered(runtime, scene)).toBe(true);
     runtime.controller.destroy();
   });
 
@@ -100,14 +108,12 @@ describe("rendered art in the runtime", () => {
       onArtReady: on_ready,
     });
     const scene = runtime.boot();
-    expect(is_rendered(runtime)).toBe(false);
-    expect(scene.textures.exists("ground:hall")).toBe(false);
+    expect(is_rendered(runtime, scene)).toBe(false);
 
     is_online = true;
     await vi.advanceTimersByTimeAsync(5_000);
     expect(on_ready).toHaveBeenCalledTimes(1);
-    expect(is_rendered(runtime)).toBe(true);
-    expect(scene.textures.exists("ground:hall")).toBe(true);
+    expect(is_rendered(runtime, scene)).toBe(true);
     runtime.controller.destroy();
   });
 
@@ -121,8 +127,8 @@ describe("rendered art in the runtime", () => {
     await vi.dynamicImportSettled();
     await vi.advanceTimersByTimeAsync(10_000);
     const runtime = await creating;
-    runtime.boot();
-    expect(is_rendered(runtime)).toBe(false);
+    const scene = runtime.boot();
+    expect(is_rendered(runtime, scene)).toBe(false);
     runtime.controller.destroy();
   });
 
@@ -132,11 +138,52 @@ describe("rendered art in the runtime", () => {
     runtime.controller.toggleOpen();
     expect(read_label_background(runtime, scene)).toBe(RENDERED_LABEL_STYLE.backgroundColor);
     runtime.controller.setHighContrast(true);
-    expect(is_rendered(runtime)).toBe(false);
+    expect(is_rendered(runtime, scene)).toBe(false);
     expect(read_label_background(runtime, scene)).toBe(LABEL_STYLE.backgroundColor);
     runtime.controller.setHighContrast(false);
-    expect(is_rendered(runtime)).toBe(true);
+    await vi.waitFor(() => expect(is_rendered(runtime, scene)).toBe(true));
     expect(read_label_background(runtime, scene)).toBe(RENDERED_LABEL_STYLE.backgroundColor);
+    runtime.controller.destroy();
+  });
+
+  it("stays painted, thumbnails included, while pages are missing", async () => {
+    vi.useFakeTimers();
+    expect_console_warning(/\[art\] props failed to load/);
+    expect_console_warning(/\[art\] the rendered hall is unavailable/);
+    lost_pages = "/pages/props-";
+    const runtime = await create_test_runtime(undefined, { artBaseUrl: ART_BASE_URL });
+    const scene = runtime.boot();
+    expect(is_rendered(runtime, scene)).toBe(false);
+    runtime.controller.destroy();
+  });
+
+  it("lets go of the art's memory in the high-contrast view", async () => {
+    const runtime = await create_test_runtime(undefined, { artBaseUrl: ART_BASE_URL });
+    const scene = runtime.boot();
+    const count_art = () =>
+      [...scene.textures.textures.keys()].filter((key) => /^(art|ground):/.test(key)).length;
+    expect(count_art()).toBeGreaterThan(10);
+    runtime.controller.setHighContrast(true);
+    expect(count_art()).toBe(0);
+    runtime.controller.destroy();
+  });
+
+  it("swaps to half-size art when the player picks lower-end, keeping the hall meanwhile", async () => {
+    const runtime = await create_test_runtime(undefined, { artBaseUrl: ART_BASE_URL });
+    const scene = runtime.boot();
+    const drawImage = vi.fn();
+    vi.stubGlobal("document", {
+      activeElement: null,
+      createElement: () => ({ width: 0, height: 0, getContext: () => ({ drawImage }) }),
+    });
+    const full_size = scene.textures.textures.get("ground:hall");
+    runtime.controller.setQuality("lower-end");
+    expect(scene.textures.textures.get("ground:hall")).toBe(full_size);
+    await vi.waitFor(() => {
+      expect(is_rendered(runtime, scene)).toBe(true);
+      expect(scene.textures.textures.get("ground:hall")).not.toBe(full_size);
+    });
+    expect(drawImage).toHaveBeenCalled();
     runtime.controller.destroy();
   });
 
@@ -148,8 +195,7 @@ describe("rendered art in the runtime", () => {
     const scene = runtime.boot();
     expect(fetch).not.toHaveBeenCalled();
     runtime.controller.setHighContrast(false);
-    await vi.waitFor(() => expect(is_rendered(runtime)).toBe(true));
-    await vi.waitFor(() => expect(scene.textures.exists("ground:hall")).toBe(true));
+    await vi.waitFor(() => expect(is_rendered(runtime, scene)).toBe(true));
     runtime.controller.destroy();
   });
 

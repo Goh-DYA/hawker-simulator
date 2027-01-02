@@ -159,6 +159,12 @@ export class FakeParent extends StubElement {
   focus(): void {
     this.focusCount += 1;
   }
+
+  /** Accept a listener and ignore it: the stub's focus never moves. */
+  addEventListener(): void {}
+
+  /** Accept the removal of a listener. */
+  removeEventListener(): void {}
 }
 
 /** A recorded call on a stub. */
@@ -459,6 +465,15 @@ export class StubText {
   }
 
   /**
+   * @param scale - Size compared with the style.
+   * @returns This text.
+   */
+  setScale(scale: number): this {
+    render_log.record("text", "setScale", [scale]);
+    return this;
+  }
+
+  /**
    * @param depth - Render depth.
    * @returns This text.
    */
@@ -595,6 +610,17 @@ export class StubTextureManager {
     const texture = new StubCanvasTexture(key, source.width, source.height);
     this.textures.set(key, texture);
     return texture;
+  }
+
+  /**
+   * Add a drawn canvas as a texture.
+   *
+   * @param key - The texture key.
+   * @param source - The canvas; only its size is read.
+   * @returns The texture.
+   */
+  addCanvas(key: string, source: { width: number; height: number }): StubCanvasTexture {
+    return this.addImage(key, source);
   }
 
   /**

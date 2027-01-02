@@ -117,9 +117,18 @@ describe("plan_surround", () => {
     }
   });
 
-  it("gives every prop its own ID", () => {
-    const ids = plan_surround(SIZES[2]!, gates_for(32)).props.map(({ id }) => id);
-    expect(new Set(ids).size).toBe(ids.length);
+  it("gives every prop and every piece of ground its own ID, wherever the gates are", () => {
+    const map = SIZES[2]!;
+    const west_gates = Array.from({ length: map.height - 2 }, (_, index) => ({
+      id: `exit-${index + 2}`,
+      kind: "exit",
+      position: { x: 0, y: index + 1 },
+    })) as AccessPoint[];
+    const { props, ground } = plan_surround(map, [...west_gates, ...gates_for(map.width).slice(1)]);
+    for (const pieces of [props, ground]) {
+      const ids = pieces.map(({ id }) => id);
+      expect(new Set(ids).size).toBe(ids.length);
+    }
   });
 
   it("keeps trees off the footpaths that lead to the gates", () => {

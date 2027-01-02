@@ -355,27 +355,68 @@ export async function createHawkerRuntime(
       buildTool: interaction.buildTool,
       selectedBuildId: interaction.selectedBuildId,
       hoverTile: interaction.hoverTile,
+      isMapFocused: options.parent.contains(document.activeElement),
       placementCandidate: (point) => placementCandidate(interaction, point),
     };
   }
 
-  let art: ArtSource | undefined;
-  if (options.artBaseUrl) {
-    art = create_art_source({
-      base_url: options.artBaseUrl,
-      is_half_size: options.settings.quality !== "standard",
-      get_stalls: () =>
-        Object.values(session.state.objects).filter(
+  /** Sets up the rendered art in the size of the quality mode, without loading it. */
+  function create_art(base_url: string): ArtSource {
+    const source = create_art_source({
+      base_url,
+      is_half_size: qualityMode !== "standard",
+      get_hall: () => ({
+        stalls: Object.values(session.state.objects).filter(
           ({ definitionId }) => session.catalog.placeables[definitionId]?.kind === "stall",
         ),
+        next_guest: session.state.nextCustomerSequence,
+      }),
       on_ready() {
+        const previous = source === next_art ? art : undefined;
+        if (previous) [art, next_art] = [source, undefined];
         activeScene?.render(true);
+        // Only now has the scene let go of the pictures it was showing.
+        previous?.stop();
         options.onArtReady?.();
       },
     });
-    // The high-contrast view is painted, so its players download the art only if they leave it.
-    if (!highContrast) await wait_at_most(art.start(), ART_WAIT_MS);
+    return source;
   }
+
+  /** The rendered art the hall is drawn from, or is waiting for. */
+  let art = options.artBaseUrl ? create_art(options.artBaseUrl) : undefined;
+  /** Art of another size, which takes over from `art` once it has loaded. */
+  let next_art: ArtSource | undefined;
+
+  /** Lets go of the rendered art, and gets ready to load it again. */
+  function renew_art() {
+    if (!options.artBaseUrl) return;
+    next_art?.stop();
+    next_art = undefined;
+    art?.stop();
+    art = create_art(options.artBaseUrl);
+  }
+
+  /** Loads the art in the size of a new quality mode; the hall keeps what it has until then. */
+  function resize_art() {
+    if (!options.artBaseUrl) return;
+    if (highContrast || !art?.get_library()) {
+      renew_art();
+      if (!highContrast) void art?.start();
+      return;
+    }
+    next_art?.stop();
+    next_art = create_art(options.artBaseUrl);
+    void next_art.start();
+  }
+
+  /** @returns The manifest of the art the hall is drawn from; undefined while it is painted. */
+  function get_rendered_manifest() {
+    return highContrast ? undefined : art?.get_library()?.manifest;
+  }
+
+  // The high-contrast view is painted, so its players download the art only if they leave it.
+  if (art && !highContrast) await wait_at_most(art.start(), ART_WAIT_MS);
 
   const HawkerScene = create_scene_class(PhaserRuntime, {
     getArt: () => (highContrast ? undefined : art?.get_library()),
@@ -407,6 +448,7 @@ export async function createHawkerRuntime(
   const controller: RuntimeController = {
     destroy() {
       game.destroy(true);
+      next_art?.stop();
       art?.stop();
       activeScene = undefined;
     },
@@ -448,9 +490,11 @@ export async function createHawkerRuntime(
     },
     setSpeed: (next) => setSpeed(interaction_context, next),
     setQuality(quality) {
+      const has_changed = quality !== qualityMode;
       qualityMode = quality;
       runCommand({ type: "set-quality-mode", mode: quality });
       game.loop.setFPSLimit(quality === "standard" ? STANDARD_FPS_LIMIT : LOWER_END_FPS_LIMIT);
+      if (has_changed) resize_art();
       activeScene?.render(true);
     },
     setReducedMotion(enabled) {
@@ -458,9 +502,12 @@ export async function createHawkerRuntime(
       activeScene?.render(true);
     },
     setHighContrast(enabled) {
+      const has_changed = enabled !== highContrast;
       highContrast = enabled;
-      if (!enabled) void art?.start();
       activeScene?.render(true);
+      // The painted view needs none of the art's memory.
+      if (has_changed && enabled) renew_art();
+      if (!enabled) void art?.start();
     },
     setDebugOverlay(enabled) {
       debugOverlay = enabled;
@@ -711,7 +758,7 @@ export async function createHawkerRuntime(
       return accepted;
     },
     renderPreview(definitionId) {
-      const manifest = highContrast ? undefined : art?.get_manifest();
+      const manifest = get_rendered_manifest();
       if (manifest && options.artBaseUrl) {
         return definition_thumbnail(options.artBaseUrl, manifest, definitionId);
       }
@@ -727,7 +774,7 @@ export async function createHawkerRuntime(
       );
     },
     renderDishPreview(dishId, variantId) {
-      const manifest = highContrast ? undefined : art?.get_manifest();
+      const manifest = get_rendered_manifest();
       if (manifest && options.artBaseUrl) {
         const served = variantId ?? session.activeDishVariants[dishId];
         return dish_thumbnail(options.artBaseUrl, manifest, dishId, served);

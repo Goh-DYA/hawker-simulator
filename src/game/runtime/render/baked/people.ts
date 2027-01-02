@@ -95,7 +95,7 @@ export class PeopleView {
   private readonly tracks = new MotionTracks();
   private readonly crew = new CrewMotion();
   private readonly facings = new Map<string, Facing>();
-  /** How far each person has slid towards their table, at the last two steps. */
+  /** How far each person has slid towards their table, at the last two updates. */
   private readonly slides = new Map<string, { from: SeatShift; to: SeatShift }>();
   private figures: Figure[] = [];
   private selected_id: string | undefined;
@@ -116,12 +116,12 @@ export class PeopleView {
    * Decides who is in the picture and what they are doing.
    *
    * @param context - The render context.
-   * @param is_new_step - True when the simulation has moved on since the last sync.
+   * @param steps - Simulation steps since the last sync; 0 when the simulation has not moved on.
    */
-  sync(context: RenderContext, is_new_step: boolean): void {
+  sync(context: RenderContext, steps: number): void {
     this.selected_id = context.selectedCustomerId;
     this.figures = [];
-    if (is_new_step) this.tracks.begin_step();
+    if (steps > 0) this.tracks.begin_update(steps);
     const seat_ids = new Map(
       Object.entries(context.snapshot.seatReservations).map(([key, customer_id]) => [
         customer_id,
@@ -129,10 +129,10 @@ export class PeopleView {
       ]),
     );
     for (const customer of context.snapshot.customers) {
-      this.sync_guest(context, customer, seat_ids.get(customer.id), is_new_step);
+      this.sync_guest(context, customer, seat_ids.get(customer.id), steps);
     }
-    this.sync_crew(context, is_new_step);
-    if (is_new_step) this.tracks.end_step();
+    this.sync_crew(context, steps);
+    if (steps > 0) this.tracks.end_update();
     this.forget_departed();
     this.expect_guests(context);
   }
@@ -141,7 +141,7 @@ export class PeopleView {
    * Draws everyone for one display frame.
    *
    * @param clock - The moment to draw, in simulation steps.
-   * @param fraction - How far that is between the last two steps, from 0 to 1.
+   * @param fraction - How far that is between the last two syncs that moved on, from 0 to 1.
    */
   animate(clock: number, fraction: number): void {
     for (const figure of this.figures) this.draw_figure(figure, clock, fraction);
@@ -157,7 +157,7 @@ export class PeopleView {
     context: RenderContext,
     customer: Customer,
     seat_id: string | undefined,
-    is_new_step: boolean,
+    steps: number,
   ): void {
     const { id } = customer;
     const { art } = this.stage.brush;
@@ -168,7 +168,7 @@ export class PeopleView {
     const is_eating = look.pose === "eat";
     const position = renderedCustomerPosition(customer, is_reduced);
     const goal = is_eating && seat_id ? this.stage.get_seat_shift(seat_id) : NO_SHIFT;
-    this.move(id, position, (seed % 97) / 97, goal, is_new_step);
+    this.move(id, position, (seed % 97) / 97, goal, steps);
 
     let facing = this.facings.get(id) ?? "south";
     const next = customer.path[customer.pathIndex];
@@ -237,7 +237,7 @@ export class PeopleView {
     return dish_key(orderedDishId, orderedNutritionVariantId, eaten, (key) => art.has(key));
   }
 
-  private sync_crew(context: RenderContext, is_new_step: boolean): void {
+  private sync_crew(context: RenderContext, steps: number): void {
     const { crew } = this.stage.brush.art.manifest;
     for (const member of this.crew.update(context.state)) {
       const id = `crew:${member.index}`;
@@ -251,7 +251,7 @@ export class PeopleView {
         const is_beside = Math.abs(faceX - x) > Math.abs(faceY - y);
         if (top) goal = compute_wiping_shift(top, x, y, is_beside);
       }
-      this.move(id, member, member.index * 0.31, goal, is_new_step);
+      this.move(id, member, member.index * 0.31, goal, steps);
       this.figures.push({
         id,
         person: crew[member.index % crew.length] ?? "crew-0",
@@ -264,7 +264,7 @@ export class PeopleView {
   }
 
   /**
-   * Records where someone is after a step. Someone who appears between two steps, such as a cleaner
+   * Records where someone is now. Someone who appears between two steps, such as a cleaner
    * hired while the game is paused, is put in their place at once.
    */
   private move(
@@ -272,14 +272,15 @@ export class PeopleView {
     { x, y }: FloorPoint,
     phase: number,
     goal: SeatShift,
-    is_new_step: boolean,
+    steps: number,
   ): void {
-    if (!is_new_step && this.tracks.has(id)) return;
+    if (steps === 0 && this.tracks.has(id)) return;
     this.tracks.update(id, { x, y }, phase);
     const from = this.slides.get(id)?.to ?? NO_SHIFT;
     const dx = goal.x - from.x;
     const dy = goal.y - from.y;
-    const share = Math.min(1, SLIDE_STEP / Math.max(SLIDE_STEP, Math.hypot(dx, dy)));
+    const reach = SLIDE_STEP * Math.max(1, steps);
+    const share = Math.min(1, reach / Math.max(reach, Math.hypot(dx, dy)));
     this.slides.set(id, { from, to: { x: from.x + dx * share, y: from.y + dy * share } });
   }
 

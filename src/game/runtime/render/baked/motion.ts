@@ -2,7 +2,8 @@
  * Smooth motion between simulation steps.
  *
  * The simulation moves people ten times a second. A track remembers where a person was at the last
- * two steps, so every display frame can draw them part way between, one step behind the simulation.
+ * two updates, so every display frame can draw them part way between, one step behind the
+ * simulation. At high game speed one update covers several steps, and the walk stays just as even.
  * It also measures the ground they have covered, which picks the walking frame: feet move with the
  * floor at any speed instead of sliding over it.
  */
@@ -15,8 +16,10 @@ export const WALK_FRAMES = 12;
 const KEEP_LEFT_TILES = 0.17;
 /** Share of the way to their new side a walker moves each step. */
 const SIDE_STEP_SHARE = 0.25;
-/** A jump longer than this between two steps is a teleport, not a walk. */
-const MAX_STEP_TILES = 1.6;
+/** A jump longer than this between two updates is a teleport, not a walk. */
+const MAX_STRIDE_TILES = 1.6;
+/** More ground than anyone walks in one step, which long updates are allowed for each of theirs. */
+const MAX_PACE_TILES = 0.25;
 
 /** A position on the floor, in tiles. */
 export interface FloorPoint {
@@ -55,11 +58,17 @@ interface Track {
  */
 export class MotionTracks {
   private readonly tracks = new Map<string, Track>();
-  private step = 0;
+  private round = 0;
+  private steps = 1;
 
-  /** Starts a simulation step: tracks nobody updates before {@link end_step} are dropped. */
-  begin_step(): void {
-    this.step += 1;
+  /**
+   * Starts a round of updates: tracks nobody updates before {@link end_update} are dropped.
+   *
+   * @param steps - Simulation steps since the last round.
+   */
+  begin_update(steps: number): void {
+    this.round += 1;
+    this.steps = steps;
   }
 
   /**
@@ -73,7 +82,7 @@ export class MotionTracks {
   }
 
   /**
-   * Records where someone is after a simulation step.
+   * Records where someone is now.
    *
    * @param id - The person.
    * @param at - Their position on the floor.
@@ -88,7 +97,7 @@ export class MotionTracks {
         covered_from: phase,
         covered_to: phase,
         side: { x: 0, y: 0 },
-        seen: this.step,
+        seen: this.round,
       });
       return;
     }
@@ -96,8 +105,8 @@ export class MotionTracks {
     const dx = at.x - previous.x;
     const dy = at.y - previous.y;
     const distance = Math.hypot(dx, dy);
-    track.seen = this.step;
-    if (distance > MAX_STEP_TILES) {
+    track.seen = this.round;
+    if (distance > Math.max(MAX_STRIDE_TILES, MAX_PACE_TILES * this.steps)) {
       track.side = { x: 0, y: 0 };
       track.from = at;
       track.to = at;
@@ -108,9 +117,10 @@ export class MotionTracks {
     const goal = is_moving
       ? { x: (dy / distance) * KEEP_LEFT_TILES, y: (-dx / distance) * KEEP_LEFT_TILES }
       : { x: 0, y: 0 };
+    const share = 1 - (1 - SIDE_STEP_SHARE) ** this.steps;
     track.side = {
-      x: track.side.x + (goal.x - track.side.x) * SIDE_STEP_SHARE,
-      y: track.side.y + (goal.y - track.side.y) * SIDE_STEP_SHARE,
+      x: track.side.x + (goal.x - track.side.x) * share,
+      y: track.side.y + (goal.y - track.side.y) * share,
     };
     track.from = track.to;
     track.to = { x: at.x + track.side.x, y: at.y + track.side.y };
@@ -118,16 +128,16 @@ export class MotionTracks {
     track.covered_to += Math.hypot(track.to.x - track.from.x, track.to.y - track.from.y);
   }
 
-  /** Ends a simulation step and forgets everyone who has left. */
-  end_step(): void {
-    for (const [id, track] of this.tracks) if (track.seen !== this.step) this.tracks.delete(id);
+  /** Ends a round of updates and forgets everyone who has left. */
+  end_update(): void {
+    for (const [id, track] of this.tracks) if (track.seen !== this.round) this.tracks.delete(id);
   }
 
   /**
    * Finds where to draw someone.
    *
    * @param id - The person.
-   * @param fraction - How far the display is between the last two steps, from 0 to 1.
+   * @param fraction - How far the display is between the last two updates, from 0 to 1.
    * @returns The position and the ground walked, or undefined for a stranger.
    */
   sample(id: string, fraction: number): MotionSample | undefined {

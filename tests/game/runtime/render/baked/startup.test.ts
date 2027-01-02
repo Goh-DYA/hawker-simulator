@@ -6,19 +6,25 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ART_MANIFEST_NAME } from "@/src/config/art";
+import { guest_name, person_group } from "@/src/game/runtime/render/baked/keys";
 import { get_retry_delay, type PageLoader } from "@/src/game/runtime/render/baked/library";
 import {
   create_art_source,
   definition_thumbnail,
   dish_thumbnail,
   get_opening_groups,
+  type OpeningHall,
 } from "@/src/game/runtime/render/baked/startup";
 import { expect_console_warning } from "@/tests/console";
 
 import { MANIFEST, PAGE } from "./fixtures";
 
 const STALL_ID = "stall.cinder-wok";
-const STALL = { definitionId: STALL_ID, rotation: 90 } as const;
+/** A saved centre that has already served many guests. */
+const HALL: OpeningHall = {
+  stalls: [{ definitionId: STALL_ID, rotation: 90 }],
+  next_guest: 238,
+};
 
 /** Sets up a source over a server that answers with the committed manifest. */
 function create_source(loader = vi.fn<PageLoader>(async () => PAGE)) {
@@ -26,7 +32,7 @@ function create_source(loader = vi.fn<PageLoader>(async () => PAGE)) {
   const source = create_art_source({
     base_url: "/art",
     is_half_size: false,
-    get_stalls: () => [STALL],
+    get_hall: () => HALL,
     on_ready,
     loader,
   });
@@ -72,7 +78,6 @@ describe("create_art_source", () => {
     const { source, on_ready } = create_source(loader);
     await source.start();
     expect(source.get_library()).toBeUndefined();
-    expect(source.get_manifest()).toBeDefined();
     const first_try = loader.mock.calls.length;
 
     await vi.advanceTimersByTimeAsync(get_retry_delay(1));
@@ -112,10 +117,17 @@ describe("get_opening_groups", () => {
       ...Object.keys(MANIFEST.groups),
       ...Object.keys(MANIFEST.ground).map((name) => `ground:${name}`),
     ]);
-    const groups = get_opening_groups(MANIFEST, [STALL]);
+    const groups = get_opening_groups(MANIFEST, HALL);
     expect(groups.filter((name) => !known.has(name))).toEqual([]);
     expect(groups).toContain("stall-cinder-wok-90");
     expect(groups).toContain("person-cinder-wok");
+  });
+
+  it("loads the guests who walk in next, not the first ones of a new centre", () => {
+    const groups = get_opening_groups(MANIFEST, HALL);
+    for (const number of [238, 239]) {
+      expect(groups).toContain(person_group(guest_name(MANIFEST, `customer-${number}`)));
+    }
   });
 });
 

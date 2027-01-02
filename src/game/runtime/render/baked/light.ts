@@ -9,14 +9,12 @@
  */
 import { OPERATING_DAY_MS } from "@/src/game/core";
 
-import { SURROUND_TILES } from "./surround";
+import { BAY_TILES, SURROUND_TILES } from "./surround";
 
 /** Light samples per tile; the renderer smooths between them. */
 export const LIGHT_SAMPLES = 6;
 /** The clock is read in this many steps a day, so the light is repainted every 2.5 game minutes. */
 const LIGHT_STEPS_PER_DAY = 240;
-/** Tiles between two girders, which is also the spacing of the clear roof sheets. */
-const BAY = 4;
 /** How far the roof reaches past the walls, in tiles. */
 const OVERHANG = 1;
 /** How far the sun moves the roof's shadow, in tiles east and south. */
@@ -165,7 +163,7 @@ export function paint_light(
   const edge = mix(light.outdoors, light.shadow, 0.35);
   // Paler strips where the roof has clear sheets, which only daylight comes through.
   const strips = Float32Array.from({ length: width }, (_, column) => {
-    const turn = (to_tiles(column) - SHADOW_SHIFT.x - BAY / 2) / BAY;
+    const turn = (to_tiles(column) - SHADOW_SHIFT.x - BAY_TILES / 2) / BAY_TILES;
     return 0.035 * daylight * Math.cos(turn * Math.PI * 2);
   });
   // Plain numbers from here on: this runs for every sample of the picture while the game plays.

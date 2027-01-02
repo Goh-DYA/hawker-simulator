@@ -16,7 +16,12 @@ import { tileToWorld, worldToTile, type GridMap, type GridPoint } from "@/src/ga
 import type { RuntimeSettings } from "../types";
 import { TILE_SIZE } from "../world";
 import type { LabelSink, OverlayContext } from "./context";
-import { LABEL_STYLE, LabelPool, RENDERED_LABEL_STYLE } from "./labels";
+import {
+  get_rendered_label_scale,
+  LABEL_STYLE,
+  LabelPool,
+  RENDERED_LABEL_STYLE,
+} from "./labels";
 import { OverlayView } from "./overlay";
 import { LOWER_END_PIXEL_RATIO, STANDARD_PIXEL_RATIO, TextureStudio } from "./textures";
 import { BakedWorldView } from "./baked/world";
@@ -261,6 +266,14 @@ export function create_scene_class(
         if (movedCursor) this.followBuildCursor();
         this.render(true);
       });
+      // The cursor shows while the game area has the keyboard, also when the game is paused.
+      const refresh = () => this.render(true);
+      for (const type of ["focusin", "focusout"]) bindings.parent.addEventListener(type, refresh);
+      this.events.once("shutdown", () => {
+        for (const type of ["focusin", "focusout"]) {
+          bindings.parent.removeEventListener(type, refresh);
+        }
+      });
       this.render(true);
       bindings.emitHud(true);
     }
@@ -282,10 +295,14 @@ export function create_scene_class(
         art.attach(this.textures, () => this.render(true));
         this.follow_size();
       }
-      const world = art
-        ? new BakedWorldView(surface, art, studio, labels)
-        : new WorldView(surface, studio, labels);
-      return { art, world, overlay: new OverlayView(surface, studio, art), labels };
+      if (!art) {
+        const world = new WorldView(surface, studio, labels);
+        return { art, world, overlay: new OverlayView(surface, studio), labels };
+      }
+      const world = new BakedWorldView(surface, art, studio, labels);
+      const get_seat_shift = (object_id: string) => world.get_seat_shift(object_id);
+      const overlay = new OverlayView(surface, studio, { art, get_seat_shift });
+      return { art, world, overlay, labels };
     }
 
     /** Keeps the rendered scenery filling the window when its size changes. */
@@ -298,8 +315,9 @@ export function create_scene_class(
     }
 
     zoom_by(delta: number) {
-      const camera = this.cameras.main;
-      this.set_zoom(camera.zoom / render_scale + delta);
+      this.set_zoom(this.cameras.main.zoom / render_scale + delta);
+      // The labels over rendered art change size with the zoom.
+      if (this.views?.art) this.render(true);
     }
 
     /** Sets the zoom within its limits, and never so far out that the scenery's edge shows. */
@@ -373,15 +391,17 @@ export function create_scene_class(
       if (!force && context.snapshot.tick === this.lastRenderTick) return;
       this.lastRenderTick = context.snapshot.tick;
       if (bindings.getArt() !== this.views.art) {
-        const { world, overlay, labels } = this.views;
+        const { art, world, overlay, labels } = this.views;
         world.destroy();
         overlay.destroy();
         labels.destroy();
+        art?.detach();
         this.views = this.create_views(this.studio);
         this.syncWorldBounds();
       }
-      const { world, overlay, labels } = this.views;
-      labels.begin();
+      const { art, world, overlay, labels } = this.views;
+      const zoom = this.cameras.main.zoom / render_scale;
+      labels.begin(art ? get_rendered_label_scale(zoom) : 1);
       world.sync(context);
       overlay.draw(context);
       labels.end();

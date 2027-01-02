@@ -46,6 +46,8 @@ export class Stage {
   spinners: Spinner[] = [];
   /** True when the player asked for less motion. */
   is_reduced = false;
+  /** Length of a simulation step, in simulated seconds. */
+  step_seconds = 0.1;
   private seat_shifts: ReadonlyMap<string, SeatShift> = new Map();
   private planned_objects: unknown;
 
@@ -73,6 +75,7 @@ export class Stage {
     this.plumes = [];
     this.spinners = [];
     this.is_reduced = context.frame.isReducedMotion;
+    this.step_seconds = context.state.config.fixedStepMs / 1_000;
     this.brush.set_detail(context.frame.qualityMode !== "standard");
     if (context.state.objects !== this.planned_objects) {
       this.planned_objects = context.state.objects;

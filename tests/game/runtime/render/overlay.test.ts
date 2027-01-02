@@ -1,12 +1,15 @@
 /**
  * Tests for the overlay over rendered art (`runtime/render/overlay.ts`): the placement ghost is the
- * item's own sprite and never outlives its use, because its picture may be dropped meanwhile. The
- * painted overlay is pinned by the render digests.
+ * item's own sprite and never outlives its use, because its picture may be dropped meanwhile, and
+ * the tile cursor shows once the player has reached for the map. The painted overlay is pinned by
+ * the render digests.
  */
 import { describe, expect, it } from "vitest";
 
 import { PLACEABLES } from "@/src/content";
 import type { PlacedObject } from "@/src/game/core";
+import { NO_SHIFT } from "@/src/game/runtime/render/baked/seating";
+import { DEPTH_OVERLAY } from "@/src/game/runtime/render/geometry";
 import { OverlayView } from "@/src/game/runtime/render/overlay";
 
 import { create_harness } from "./baked/fixtures";
@@ -23,7 +26,10 @@ const CANDIDATE: PlacedObject = {
 /** Builds an overlay over the rendered hall and the contexts of placing and not placing. */
 async function create_overlay() {
   const harness = await create_harness();
-  const overlay = new OverlayView(harness.scene.surface, harness.studio, harness.art);
+  const overlay = new OverlayView(harness.scene.surface, harness.studio, {
+    art: harness.art,
+    get_seat_shift: () => NO_SHIFT,
+  });
   const placing = (candidate = CANDIDATE) =>
     harness.get_context(harness.session.state, {
       buildTool: "place",
@@ -66,5 +72,37 @@ describe("OverlayView over rendered art", () => {
     expect(harness.scene.images.size).toBe(1);
     overlay.destroy();
     expect(harness.scene.images.size).toBe(0);
+  });
+
+  it("outlines no tile until the player points at one or moves to the map", async () => {
+    const { harness, overlay, idle } = await create_overlay();
+    overlay.draw(idle);
+    expect(harness.scene.outlines).toEqual([]);
+    overlay.draw({ ...idle, isMapFocused: true });
+    expect(harness.scene.outlines).toEqual([{ x: 5 * 48 + 3, y: 5 * 48 + 3 }]);
+    overlay.draw({ ...idle, hoverTile: { x: 7, y: 2 } });
+    expect(harness.scene.outlines).toEqual([{ x: 7 * 48 + 3, y: 2 * 48 + 3 }]);
+  });
+
+  it("draws the cursor over the furniture, where the player can see it", async () => {
+    const { harness, idle } = await create_overlay();
+    const layers: { depth: number; has_outline: boolean }[] = [];
+    const graphics = () => {
+      const layer = { depth: 0, has_outline: false };
+      layers.push(layer);
+      const methods: Record<string, (value: number) => void> = {
+        setDepth: (depth) => void (layer.depth = depth),
+        strokeRoundedRect: () => void (layer.has_outline = true),
+      };
+      return new Proxy({}, { get: (_target, name: string) => methods[name] ?? (() => undefined) });
+    };
+    const surface = { add: { ...harness.scene.surface.add, graphics } };
+    const look = { art: harness.art, get_seat_shift: () => NO_SHIFT };
+    new OverlayView(surface as unknown as typeof harness.scene.surface, harness.studio, look).draw({
+      ...idle,
+      isMapFocused: true,
+    });
+    const outlined = layers.filter(({ has_outline }) => has_outline).map(({ depth }) => depth);
+    expect(outlined).toEqual([DEPTH_OVERLAY]);
   });
 });

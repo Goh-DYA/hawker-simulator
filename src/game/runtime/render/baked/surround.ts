@@ -14,7 +14,7 @@ import { GROUND_SPAN } from "./library";
 /** How far the painted ground reaches beyond the map on every side, in tiles. */
 export const SURROUND_TILES = 14;
 /** Tiles between two columns, which is also the length of a girder and of a kerb piece. */
-const BAY = 4;
+export const BAY_TILES = 4;
 /** Tiles of footpath around the building. */
 const PATH_TILES = 2;
 /** Tiles from the south wall to the kerb. */
@@ -111,6 +111,7 @@ export function get_fill_zoom(
  * @param x1 - Column after the last.
  * @param y1 - Row after the last.
  * @param layer - Drawing order among the surfaces.
+ * @param owner - Starts the pieces' IDs; needed when two areas of one surface may overlap.
  * @returns The pieces.
  */
 export function cover(
@@ -120,6 +121,7 @@ export function cover(
   x1: number,
   y1: number,
   layer: number,
+  owner = surface,
 ): GroundPiece[] {
   const pieces: GroundPiece[] = [];
   const floor = (value: number) => Math.floor(value / GROUND_SPAN) * GROUND_SPAN;
@@ -128,7 +130,7 @@ export function cover(
       const x = Math.max(x0, block_x);
       const y = Math.max(y0, block_y);
       pieces.push({
-        id: `${surface}:${x}:${y}`,
+        id: `${owner}:${x}:${y}`,
         surface,
         x,
         y,
@@ -193,7 +195,7 @@ export function plan_surround(
     ...cover("asphalt", -far, kerb_y, width + far, far_kerb_y, 0),
     ...cover("pavers", -far, far_kerb_y, width + far, far_path_y, 0),
     ...cover("grass", -far, far_path_y, width + far, height + far, 0),
-    ...cover("pavers", -PATH_TILES, -PATH_TILES, width + PATH_TILES, kerb_y, 1),
+    ...cover("pavers", -PATH_TILES, -PATH_TILES, width + PATH_TILES, kerb_y, 1, "path"),
     ...cover("hall", 0, 0, width, height, 2),
   ];
   const props: Prop[] = [];
@@ -211,7 +213,7 @@ export function plan_surround(
     // A gate through the outer path on the west or east carries on across the grass.
     if (is_side) {
       const [from, to] = side === "west" ? [-far, -PATH_TILES] : [width + PATH_TILES, width + far];
-      ground.push(...cover("pavers", from, y - 1, to, y + 2, 1));
+      ground.push(...cover("pavers", from, y - 1, to, y + 2, 1, `gate:${id}`));
     }
     props.push({
       id: `gate:${id}`,
@@ -247,7 +249,7 @@ export function plan_surround(
     }
   }
   // Columns stand on the wall lines between tiles, so they never fill a gate.
-  for (let x = 0; x <= width; x += BAY) {
+  for (let x = 0; x <= width; x += BAY_TILES) {
     const at = Math.min(Math.max(x, 0.5), width - 0.5);
     props.push({ id: `column:n:${x}`, sprite: "hall/column.tall", x: at, y: 0.5, sort_y: 0.95 });
     props.push({
@@ -257,8 +259,8 @@ export function plan_surround(
       y: height - 0.5,
       sort_y: height,
     });
-    if (x + BAY <= width) {
-      const middle = x + BAY / 2;
+    if (x + BAY_TILES <= width) {
+      const middle = x + BAY_TILES / 2;
       props.push(
         // The roof is cut away along the northern girder; its last strip still covers the wall.
         { id: `eave:${x}`, sprite: "hall/eave", x: middle, y: 0.5, sort_y: 0.85 },
@@ -266,8 +268,8 @@ export function plan_surround(
       );
     }
   }
-  for (let x = -far; x < width + far; x += BAY) {
-    const middle = x + BAY / 2;
+  for (let x = -far; x < width + far; x += BAY_TILES) {
+    const middle = x + BAY_TILES / 2;
     const lane_y = kerb_y + ROAD_TILES / 2;
     props.push(
       { id: `kerb:${x}`, sprite: "hall/kerb", x: middle, y: kerb_y, flat: "paving" },

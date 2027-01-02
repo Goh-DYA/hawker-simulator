@@ -3,7 +3,7 @@
  * trying in the background when that fails, and finds the thumbnails the menus show.
  */
 import { ART_MANIFEST_NAME } from "@/src/config/art";
-import type { PlacedObject } from "@/src/game/core";
+import type { GameState, PlacedObject } from "@/src/game/core";
 
 import { bare_name, guest_name, person_group, stall_group } from "./keys";
 import { ArtLibrary, get_retry_delay, load_half_page, load_page, type PageLoader } from "./library";
@@ -29,14 +29,21 @@ const FIRST_GUESTS = 4;
 /** A stall in the hall: what it is and which side faces the viewer. */
 export type OpeningStall = Pick<PlacedObject, "definitionId" | "rotation">;
 
+/** What the opening picture shows. */
+export interface OpeningHall {
+  readonly stalls: readonly OpeningStall[];
+  /** The number the simulation gives the next guest, which decides who walks in first. */
+  readonly next_guest: GameState["nextCustomerSequence"];
+}
+
 /** What the art needs to know to load. */
 export interface ArtSourceOptions {
   /** Folder the art is served from. */
   readonly base_url: string;
   /** Load every page at half size, for devices with little graphics memory. */
   readonly is_half_size: boolean;
-  /** @returns The stalls standing in the hall. */
-  get_stalls(): readonly OpeningStall[];
+  /** @returns The hall as it is now. */
+  get_hall(): OpeningHall;
   /** Called once, when the hall can be drawn from the art. */
   on_ready(): void;
   /** Page loader, for tests. */
@@ -47,15 +54,13 @@ export interface ArtSourceOptions {
 export interface ArtSource {
   /** @returns The library, once it holds everything the opening picture needs. */
   get_library(): ArtLibrary | undefined;
-  /** @returns The manifest, once it has been fetched. */
-  get_manifest(): ArtManifest | undefined;
   /**
    * Starts loading, unless that has been done.
    *
    * @returns A promise that settles after the first try, whether or not it worked.
    */
   start(): Promise<void>;
-  /** Gives up loading, when the runtime is destroyed. */
+  /** Gives up loading and lets go of what has been loaded. A stopped source cannot start again. */
   stop(): void;
 }
 
@@ -66,7 +71,7 @@ export interface ArtSource {
  * @returns The source.
  */
 export function create_art_source(options: ArtSourceOptions): ArtSource {
-  const { base_url, is_half_size, get_stalls, on_ready } = options;
+  const { base_url, is_half_size, get_hall, on_ready } = options;
   const loader = options.loader ?? (is_half_size ? load_half_page : load_page);
   const abort = new AbortController();
   let manifest: ArtManifest | undefined;
@@ -79,7 +84,7 @@ export function create_art_source(options: ArtSourceOptions): ArtSource {
   async function load_opening(): Promise<void> {
     manifest ??= await fetch_manifest(base_url, abort.signal);
     library ??= new ArtLibrary(manifest, base_url, { loader, page_scale: is_half_size ? 0.5 : 1 });
-    await library.preload(get_opening_groups(manifest, get_stalls()));
+    await library.preload(get_opening_groups(manifest, get_hall()));
   }
 
   async function attempt(failures: number): Promise<void> {
@@ -100,7 +105,6 @@ export function create_art_source(options: ArtSourceOptions): ArtSource {
 
   return {
     get_library: () => (is_ready ? library : undefined),
-    get_manifest: () => manifest,
     start: () => (first_try ??= attempt(0)),
     stop() {
       abort.abort();
@@ -128,16 +132,16 @@ async function fetch_manifest(base_url: string, signal: AbortSignal): Promise<Ar
  * Lists the groups the opening picture shows.
  *
  * @param manifest - The packed manifest.
- * @param stalls - The stalls standing in the hall.
+ * @param hall - The hall as it opens.
  * @returns The group names.
  */
 export function get_opening_groups(
   manifest: ArtManifest,
-  stalls: readonly OpeningStall[],
+  { stalls, next_guest }: OpeningHall,
 ): string[] {
-  // The simulation numbers its guests, so the first faces through the gate are known.
+  // A guest's number decides their looks, so the next faces through the gate are known.
   const first_guests = Array.from({ length: FIRST_GUESTS }, (_, index) =>
-    guest_name(manifest, `customer-${index + 1}`),
+    guest_name(manifest, `customer-${next_guest + index}`),
   );
   const vendors = stalls.map(({ definitionId }) => bare_name(definitionId));
   const people = [...vendors, ...manifest.crew.slice(0, 1), ...first_guests];

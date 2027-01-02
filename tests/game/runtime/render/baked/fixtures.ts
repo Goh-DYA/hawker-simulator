@@ -80,6 +80,8 @@ export class FakeScene {
   readonly images = new Set<ShownImage>();
   /** Centres of the circles drawn since the last `clear`, in order. */
   readonly circles: { x: number; y: number }[] = [];
+  /** Top left corners of the outlines drawn since the last `clear`, in order. */
+  readonly outlines: { x: number; y: number }[] = [];
   readonly labels: { text: string; x: number; y: number }[] = [];
   readonly surface: WorldSceneSurface;
 
@@ -88,7 +90,8 @@ export class FakeScene {
       {},
       {
         get: (_target, method) => (x: number, y: number) => {
-          if (method === "clear") this.circles.length = 0;
+          if (method === "clear") this.circles.length = this.outlines.length = 0;
+          if (method === "strokeRoundedRect") this.outlines.push({ x, y });
           if (method === "strokeCircle") this.circles.push({ x, y });
         },
       },
@@ -219,6 +222,7 @@ export async function create_harness(options: Partial<LibraryOptions> = {}) {
       buildTool: "select",
       selectedBuildId: undefined,
       hoverTile: { x: 5, y: 5 },
+      isMapFocused: false,
       placementCandidate: () => undefined,
       ...rest,
     };

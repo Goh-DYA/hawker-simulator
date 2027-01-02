@@ -26,7 +26,7 @@ import { OVERHANG, type PaintFrame } from "../art/specs";
 import { TILE_SIZE } from "../world";
 import { placeable_key, stall_key } from "./baked/keys";
 import type { ArtLibrary, ArtSprite } from "./baked/library";
-import { NO_SHIFT, plan_seat_shifts, type SeatShift } from "./baked/seating";
+import type { SeatShift } from "./baked/seating";
 import type { OverlayContext } from "./context";
 import {
   boundsForObject,
@@ -56,6 +56,13 @@ const TAPE_YELLOW = 0xf2c230;
 const INK = 0x17352e;
 const CREAM = 0xfff7e5;
 
+/** The rendered look the overlay lies over. */
+export interface RenderedLook {
+  readonly art: ArtLibrary;
+  /** @returns How far a placed object is drawn from its place on the grid, in world pixels. */
+  get_seat_shift(object_id: string): SeatShift;
+}
+
 /**
  * Draws the interface overlay.
  */
@@ -66,26 +73,23 @@ export class OverlayView {
   /** The tile the game starts on, which nobody has pointed at yet. */
   private first_hover: GridPoint | undefined;
   private readonly createImage: ImageFactory;
-  /** Where the rendered view draws the seats, worked out once for each layout. */
-  private seat_shifts: ReadonlyMap<string, SeatShift> = new Map();
-  private seated_objects: unknown;
 
   /**
    * @param scene - The scene's image and graphics factories.
    * @param studio - The texture studio, for the placement ghost.
-   * @param art - The rendered art, when the hall is drawn from it.
+   * @param look - The rendered look, when the hall is drawn from the art.
    */
   constructor(
     scene: OverlaySceneSurface,
     private readonly studio: TextureStudio,
-    private readonly art?: ArtLibrary,
+    private readonly look?: RenderedLook,
   ) {
     this.graphics = scene.add.graphics();
     this.graphics.setDepth(DEPTH_OVERLAY);
     this.createImage = scene.add.image;
     // Rendered art keeps guidance on the floor, under people's feet; painters draw it on top.
-    this.floor = art ? scene.add.graphics() : this.graphics;
-    if (art) this.floor.setDepth(DEPTH_LIGHT_POOLS + 0.5);
+    this.floor = look ? scene.add.graphics() : this.graphics;
+    if (look) this.floor.setDepth(DEPTH_LIGHT_POOLS + 0.5);
   }
 
   /**
@@ -97,8 +101,8 @@ export class OverlayView {
     const graphics = this.graphics;
     graphics.clear();
     if (this.floor !== graphics) this.floor.clear();
-    if (this.art) {
-      this.draw_floor_tape(context);
+    if (this.look) {
+      this.draw_floor_tape(context, this.look);
       this.draw_waiting(context);
     } else {
       this.draw_queues(context);
@@ -118,7 +122,7 @@ export class OverlayView {
   }
 
   /** Marks queues as yellow tape on the floor with a bar where each guest stands. */
-  private draw_floor_tape(context: OverlayContext): void {
+  private draw_floor_tape(context: OverlayContext, { get_seat_shift }: RenderedLook): void {
     const { snapshot, state, catalog } = context;
     const { floor } = this;
     const layouts = planStallQueueLayouts(
@@ -139,10 +143,6 @@ export class OverlayView {
         else floor.lineBetween(point.x + 21, point.y - 12, point.x + 21, point.y + 12);
       });
     }
-    if (this.art && state.objects !== this.seated_objects) {
-      this.seated_objects = state.objects;
-      this.seat_shifts = plan_seat_shifts(context, this.art.manifest);
-    }
     const seats = getSeatLocations(state.objects, catalog);
     const seated = new Set(
       snapshot.customers.filter(({ status }) => status === "eating").map(({ id }) => id),
@@ -152,7 +152,7 @@ export class OverlayView {
       if (seated.has(customer_id)) continue;
       const seat = seats.find((location) => `${location.objectId}:${location.index}` === key);
       if (!seat) continue;
-      const shift = this.seat_shifts.get(seat.objectId) ?? NO_SHIFT;
+      const shift = get_seat_shift(seat.objectId);
       floor.lineStyle(2, SEAT_BLUE, 0.85);
       floor.strokeCircle(
         (seat.point.x + 0.5) * TILE_SIZE + shift.x,
@@ -389,8 +389,8 @@ export class OverlayView {
             alpha: result.valid ? 0.78 : 0.55,
             tint: result.valid ? 0xffffff : 0xffb3a3,
           };
-          if (this.art) {
-            const sprite = this.find_ghost_sprite(this.art, candidate, visual.category === "stall");
+          if (this.look) {
+            const sprite = this.find_ghost_sprite(this.look.art, candidate, visual.category === "stall");
             // While its picture loads, the outline alone shows where the object would stand.
             if (!sprite) {
               this.drop_ghost();
@@ -495,16 +495,17 @@ export class OverlayView {
           (hoverTile.y + 1) * TILE_SIZE - 14,
         );
       }
-    } else if (this.art) {
-      // A quiet outline on the floor, once the pointer or the keyboard has chosen a tile.
+    } else if (this.look) {
+      // A quiet outline, once the pointer or the keyboard has chosen a tile. It lies over the
+      // furniture, because that is what the player is choosing.
       this.first_hover ??= hoverTile;
-      if (hoverTile !== this.first_hover) {
+      if (context.isMapFocused || hoverTile !== this.first_hover) {
         const left = hoverTile.x * TILE_SIZE + 3;
         const top = hoverTile.y * TILE_SIZE + 3;
-        this.floor.fillStyle(0xffffff, 0.14);
-        this.floor.fillRoundedRect(left, top, TILE_SIZE - 6, TILE_SIZE - 6, 5);
-        this.floor.lineStyle(1.5, 0xffffff, 0.75);
-        this.floor.strokeRoundedRect(left, top, TILE_SIZE - 6, TILE_SIZE - 6, 5);
+        graphics.fillStyle(0xffffff, 0.14);
+        graphics.fillRoundedRect(left, top, TILE_SIZE - 6, TILE_SIZE - 6, 5);
+        graphics.lineStyle(1.5, 0xffffff, 0.85);
+        graphics.strokeRoundedRect(left, top, TILE_SIZE - 6, TILE_SIZE - 6, 5);
       }
     } else {
       graphics.fillStyle(0xffffff, 0.12);
@@ -526,7 +527,7 @@ export class OverlayView {
     }
     if (ghostShown) return;
     // The art library may let go of a picture nobody draws, so a rendered ghost is never kept.
-    if (this.art) this.drop_ghost();
+    if (this.look) this.drop_ghost();
     else this.ghost?.hide();
   }
 

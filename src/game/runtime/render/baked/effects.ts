@@ -36,8 +36,6 @@ const SALE_STEPS = 12;
 const MAX_SALES = 16;
 /** The colour of a sale amount. */
 const SALE_INK = "#b9f0c4";
-/** Simulation steps per second. */
-const STEPS_PER_SECOND = 10;
 /** The angle still fan blades rest at, in degrees. */
 const RESTING_ANGLE = 20;
 
@@ -98,7 +96,7 @@ export function draw_fans(stage: Stage, clock: number): void {
   for (const { id, sprite, x, y, lift, depth, turns } of stage.spinners) {
     const blades = stage.brush.art.sprite(sprite);
     if (!blades) continue;
-    const turned = ((clock / STEPS_PER_SECOND) * turns * 360) % 360;
+    const turned = (clock * stage.step_seconds * turns * 360) % 360;
     // The blades turn about their hub, which hangs above the anchor and is not their middle.
     stage.moving.draw(id, {
       key: blades.key,

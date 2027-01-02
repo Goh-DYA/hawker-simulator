@@ -80,6 +80,8 @@ export interface OverlayContext extends RenderContext {
   readonly selectedBuildId: string | undefined;
   /** The tile under the pointer or keyboard cursor. */
   readonly hoverTile: GridPoint;
+  /** True while the game area has the keyboard, so Enter would act on the cursor's tile. */
+  readonly isMapFocused: boolean;
   /**
    * Builds the preview of the selected build definition at a tile, in the selected rotation.
    *

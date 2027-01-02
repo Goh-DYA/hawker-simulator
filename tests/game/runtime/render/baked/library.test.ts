@@ -3,12 +3,13 @@
  * and retried after a pause, pictures become textures only while a scene is attached, and stalls
  * and people nobody draws are dropped.
  */
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   ArtLibrary,
   get_retry_delay,
   KEEP_UNUSED_MS,
+  load_half_page,
   LONGEST_RETRY_MS,
   type PageLoader,
   type PagePicture,
@@ -130,9 +131,10 @@ describe("ArtLibrary", () => {
   });
 
   it("forgets its textures when the scene goes and loads them again for the next one", async () => {
-    const { library, loader } = create_library();
+    const { library, loader, textures } = create_library();
     await library.preload(["props"]);
     library.detach();
+    expect(textures.frames.size).toBe(0);
     expect(library.sprite("prop/tray")).toBeUndefined();
     const next = new FakeTextures();
     library.attach(next, () => undefined);
@@ -171,5 +173,29 @@ describe("ArtLibrary", () => {
 describe("get_retry_delay", () => {
   it("doubles with every failure up to a limit", () => {
     expect([1, 2, 3, 40].map(get_retry_delay)).toEqual([2_000, 4_000, 8_000, LONGEST_RETRY_MS]);
+  });
+});
+
+describe("load_half_page", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("draws the whole page at half its size", async () => {
+    vi.stubGlobal(
+      "Image",
+      class {
+        naturalWidth = 1024;
+        naturalHeight = 301;
+        decode = async () => undefined;
+      },
+    );
+    const drawImage = vi.fn();
+    vi.stubGlobal("document", {
+      createElement: () => ({ width: 0, height: 0, getContext: () => ({ drawImage }) }),
+    });
+    const page = await load_half_page("/art/pages/props-0.webp");
+    expect([page.width, page.height]).toEqual([512, 151]);
+    expect(drawImage.mock.calls[0]?.slice(1)).toEqual([0, 0, 512, 151]);
   });
 });

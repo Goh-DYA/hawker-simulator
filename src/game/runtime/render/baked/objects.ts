@@ -29,8 +29,6 @@ const FAN_TURNS_PER_SECOND = 1.7;
 const GIANT_FAN_TURNS_PER_SECOND = 0.7;
 /** Drawings a small fan or a water jet shows per simulated second. */
 const MOTION_FRAMES_PER_SECOND = 9;
-/** Simulation steps per second. */
-const STEPS_PER_SECOND = 10;
 /** Strength of a fitting's pool of light on the floor after dark. */
 const POOL_STRENGTH = 0.5;
 /** How far upright surfaces are squashed on screen; the camera looks down at the hall. */
@@ -68,7 +66,7 @@ function sync_placeable(
   const x = bounds.centreX + shift.x;
   const y = bounds.centreY + shift.y;
   const key = placeable_key(brush.art.manifest, object.definitionId, object.rotation);
-  const frame = get_motion_frame(facts, tick, stage.is_reduced);
+  const frame = get_motion_frame(facts, tick * stage.step_seconds, stage.is_reduced);
   if (facts.band === "over") {
     const depth = depth_for(DEPTH_OVERHEAD, bounds.maxY);
     const shadow_depth = DEPTH_LIGHT_POOLS - 0.5;
@@ -92,9 +90,9 @@ function sync_placeable(
 }
 
 /** Names the drawing of its loop a moving item shows now; empty for an item that does not move. */
-function get_motion_frame(facts: PlaceableFacts, tick: number, is_reduced: boolean): string {
+function get_motion_frame(facts: PlaceableFacts, seconds: number, is_reduced: boolean): string {
   if (!facts.frames) return "";
-  const step = Math.floor((tick / STEPS_PER_SECOND) * MOTION_FRAMES_PER_SECOND);
+  const step = Math.floor(seconds * MOTION_FRAMES_PER_SECOND);
   return `.${is_reduced ? 0 : step % facts.frames}`;
 }
 
