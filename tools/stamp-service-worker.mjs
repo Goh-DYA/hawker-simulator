@@ -15,6 +15,7 @@ const includedExtensions = new Set([
   ".ts",
   ".tsx",
   ".webmanifest",
+  ".webp",
 ]);
 
 async function collect(directory, files = []) {

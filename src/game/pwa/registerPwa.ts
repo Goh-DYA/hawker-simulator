@@ -5,16 +5,21 @@
  * waiting update. Saving before an update stays with the UI, which calls
  * {@link activate_waiting_update} only once the save has succeeded.
  */
+import { ART_BASE_URL, ART_MANIFEST_NAME } from "@/src/config/art";
 import { IS_PRODUCTION_BUILD } from "@/src/config/env";
 
 /** The message types `public/sw.js` handles. */
 export const SW_MESSAGE = {
   WARM_CACHE: "WARM_CACHE",
+  WARM_ART: "WARM_ART",
   ACTIVATE_UPDATE: "ACTIVATE_UPDATE",
 } as const;
 
 /** How long the page waits for the worker to answer a cache-warming request. */
 export const WARM_CACHE_TIMEOUT_MS = 20_000;
+
+/** Ends the name of every art file the worker keeps for good; `public/sw.js` has the same pattern. */
+const HASHED_ART_NAME = /\.[0-9a-f]{8}\.(webp|json)$/;
 
 /**
  * Callbacks for the offline status the UI shows: the offline cache is ready, an update is ready,
@@ -27,6 +32,15 @@ export interface PwaStatusHandlers {
   onOfflineError(message: string): void;
 }
 
+/**
+ * Ask the worker to keep the rendered art for offline play, without waiting for it: that is many
+ * megabytes, and the game plays without them.
+ */
+function warm_art(registration: ServiceWorkerRegistration): void {
+  const url = new URL(`${ART_BASE_URL}/${ART_MANIFEST_NAME}`, location.origin).href;
+  registration.active?.postMessage({ type: SW_MESSAGE.WARM_ART, url });
+}
+
 async function warmRuntimeCache(
   registration: ServiceWorkerRegistration,
   worker = registration.active,
@@ -35,7 +49,9 @@ async function warmRuntimeCache(
   const resourceUrls = performance
     .getEntriesByType("resource")
     .map((entry) => entry.name)
-    .filter((url) => url.startsWith(location.origin));
+    .filter((url) => url.startsWith(location.origin))
+    // The worker keeps these in a cache of their own (see `warm_art`), which outlives an update.
+    .filter((url) => !HASHED_ART_NAME.test(url));
   const urls = [...new Set([location.origin + "/", ...resourceUrls])];
   const channel = new MessageChannel();
   const result = await new Promise<{ ok: boolean; failed: number }>((resolve, reject) => {
@@ -96,6 +112,7 @@ export function registerPwa(handlers: PwaStatusHandlers): () => void {
       const ready = await navigator.serviceWorker.ready;
       await warmRuntimeCache(ready);
       handlers.onOfflineReady();
+      warm_art(ready);
       if (registration.waiting) {
         await warmRuntimeCache(registration, registration.waiting);
         handlers.onUpdateReady();
