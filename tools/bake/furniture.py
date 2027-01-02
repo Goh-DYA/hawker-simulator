@@ -1,8 +1,8 @@
 """Models of every placeable, built around the centre of its unrotated footprint.
 
 Each builder draws the piece facing south, in tiles. ``ITEMS`` records what the renderer needs
-besides the picture: the footprint, how many of the four rotations differ, the height of a seat,
-the shape of a table top and the band the sprite sorts in.
+besides the picture: the footprint, how many of the four rotations differ, the shape of a table
+top and the band the sprite sorts in.
 """
 
 from __future__ import annotations
@@ -395,7 +395,6 @@ def shell_chair(
     leg: bpy.types.Material,
     has_arms: bool = False,
     cushion: bpy.types.Material | None = None,
-    scale: float = 1.0,
 ) -> None:
     """A moulded shell on tube legs; the back is to the north."""
     shell = colour if isinstance(colour, bpy.types.Material) else plastic(colour)
@@ -1095,14 +1094,14 @@ def label_board(
     height: float = 0.2,
     fill: str = "#ffffff",
     emit: float = 0.25,
-    icon: bool = False,
+    has_icon: bool = False,
 ) -> None:
     """A long printed board facing south."""
     parts = []
     w, h = int(width * 420), int(height * 420)
-    if icon:
+    if has_icon:
         parts += signage.tray_icon(0.1, 0.5, 0.045, fill, w / h)
-    parts.append(("text", (0.2 if icon else 0.05, 0.2, 0.96, 0.8), text, "Inter-Black", fill))
+    parts.append(("text", (0.2 if has_icon else 0.05, 0.2, 0.96, 0.8), text, "Inter-Black", fill))
     art = signage.panel(name, w, h, back, parts)
     box((0, y + 0.014, z), (width + 0.03, 0.03, height + 0.03), iron(), 0.006)
     poster((0, y - 0.003, z), width, height, image_mat(art, emit=emit))
@@ -1136,7 +1135,7 @@ def single_bay_tray_return() -> None:
     """One bay of tray runners under a sign, with crockery stacked on top."""
     tray_rack(0, 1.7)
     slab(-0.88, 0.88, -0.32, 0.34, 1.12, 1.16, steel())
-    label_board("tray-single", "TRAY RETURN", 1.7, 1.3, -0.3, icon=True)
+    label_board("tray-single", "TRAY RETURN", 1.7, 1.3, -0.3, has_icon=True)
     slab(-0.88, 0.88, -0.3, 0.33, 0, 0.06, mat("#2b2e30", rough=0.7))
     bowl_stack(0.5, 0.05, 1.16, 5, 0.085, "#e8641f")
     plate_stack(-0.45, 0.05, 1.16, 7)
@@ -1149,7 +1148,7 @@ def dual_bay_tray_return() -> None:
         tray_rack(x, 1.36, m)
     slab(-1.42, 1.42, -0.32, 0.34, 1.12, 1.16, steel())
     slab(-1.42, 1.42, -0.3, 0.33, 0, 0.06, mat("#2b2e30", rough=0.7))
-    label_board("tray-dual", "TRAY RETURN STATION", 2.7, 1.31, -0.3, height=0.22, icon=True)
+    label_board("tray-dual", "TRAY RETURN STATION", 2.7, 1.31, -0.3, height=0.22, has_icon=True)
     for x, n, c in ((-1.1, 6, "#e8641f"), (-0.4, 4, "#e8bb2c"), (0.5, 7, "#f2f1ec"), (1.1, 5, "#e8641f")):
         bowl_stack(x, 0.05, 1.16, n, 0.085, c)
 
@@ -1323,7 +1322,7 @@ def tray_return_conveyor() -> None:
         slab(1.33, 1.338, -0.2 + k * 0.063, -0.147 + k * 0.063, 0.82, 1.08, mat("#c23a22", rough=0.6), 0)
     for x in (-1.75, 1.2):
         cylinder((x, 0.36, 0.8), 0.02, 0.58, metal)
-    label_board("tray-belt", "PLACE TRAYS ON BELT", 2.6, 1.32, 0.34, height=0.2, icon=True)
+    label_board("tray-belt", "PLACE TRAYS ON BELT", 2.6, 1.32, 0.34, height=0.2, has_icon=True)
 
 
 # --------------------------------------------------------------------------- lights
@@ -1753,7 +1752,6 @@ for _name, _w, _d, _build, _facts in plants.PLACEABLES:
 
 
 def hanging_box(
-    name: str,
     width: float,
     height: float,
     depth: float,
@@ -1843,7 +1841,7 @@ def stall_row_marker() -> None:
             ),
         ],
     )
-    hanging_box("row", 1.5, 0.5, 0.12, art)
+    hanging_box(1.5, 0.5, 0.12, art)
 
 
 @item("tray-return-arrow-sign", 1, 1, spins=2, band="over")
@@ -1864,14 +1862,14 @@ def tray_return_arrow_sign() -> None:
             ),
         ],
     )
-    hanging_box("tray-arrow", 0.72, 0.72, 0.1, art)
+    hanging_box(0.72, 0.72, 0.1, art)
 
 
 @item("accessible-wayfinding-sign", 1, 1, spins=2, band="over")
 def accessible_wayfinding_sign() -> None:
     """A hanging lightbox with the wheelchair symbol."""
     art = accessible_art()
-    hanging_box("accessible", 0.66, 0.66, 0.1, art)
+    hanging_box(0.66, 0.66, 0.1, art)
 
 
 @item("queue-etiquette-sign", 1, 1, spins=2, band="over")
@@ -1895,7 +1893,7 @@ def queue_etiquette_sign() -> None:
             ("text", (0.08, 0.76, 0.92, 0.94), "QUEUE HERE", "Inter-Black", "#16382a"),
         ],
     )
-    hanging_box("queue", 0.72, 0.72, 0.1, art)
+    hanging_box(0.72, 0.72, 0.1, art)
 
 
 @item("menu-preview-board", 1, 1)
@@ -1944,7 +1942,7 @@ def centre_identity_sign() -> None:
             ("text", (0.2, 0.64, 0.8, 0.82), "COMMUNITY FOOD CENTRE", "Inter-SemiBold", "#1b6b3b"),
         ],
     )
-    hanging_box("identity", 3.6, 0.85, 0.16, art, rim=mat(ORANGE, rough=0.4))
+    hanging_box(3.6, 0.85, 0.16, art, rim=mat(ORANGE, rough=0.4))
 
 
 @item("order-ready-board", 2, 1, spins=2, band="over")
@@ -1960,7 +1958,7 @@ def order_ready_board() -> None:
             ("text", (x, y, x + 0.28, y + 0.28), number, "JetBrainsMono-ExtraBold", "#ffb03a" if i % 2 else "#7dff9b")
         )
     art = signage.panel("ready", 720, 330, "#0d1013", cells)
-    hanging_box("ready", 1.5, 0.68, 0.1, art, emit=1.8)
+    hanging_box(1.5, 0.68, 0.1, art, emit=1.8)
 
 
 # --------------------------------------------------------------------------- dividers

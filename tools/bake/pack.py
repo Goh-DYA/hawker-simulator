@@ -50,6 +50,7 @@ from paths import HEIGHT_SCALE, OUT, TILE_PX
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..")
 PUBLIC = os.path.join(ROOT, "public", "art")
 MANIFEST_NAME = os.path.join(ROOT, "src", "config", "art.generated.json")
+# Tallest page in pixels, which every GPU the game runs on can hold.
 PAGE = 2048
 # Page widths to try for each group; powers of two, as the GPU needs to build mipmaps.
 PAGE_WIDTHS = (512, 1024, 2048)
@@ -63,9 +64,21 @@ DISH_RATIO = 3
 DUST = 4
 # Degrees a turning fan blade is smeared either way.
 FAN_SWEEP = {"giant-ceiling-fan": 22, "ceiling-fan": 52}
-# Largest side of a thumbnail in pixels.
+# Height of a thumbnail in pixels; a wide one may be up to half as wide again.
 PLACEABLE_THUMB, STALL_THUMB, DISH_THUMB = 192, 256, 224
+# Pictures written at once; Pillow lets go of Python's lock while it encodes.
 WORKERS = 4
+# What gives an object away in a picture that should hold only its shadow: more than this many
+# pixels with this much colour (the gap between their channels) and this much opacity, out of 255.
+STRAY_PIXELS, STRAY_CHROMA, STRAY_ALPHA = 20, 24, 40
+# A pixel is cast shadow rather than object when it is this dark, out of 255, and lets this much through.
+SHADE_BRIGHTNESS, SHADE_OPACITY = 40, 0.6
+# Opacity at which a cast shadow starts to show, and how much further up it reaches full strength.
+SHADE_START, SHADE_RAMP = 0.012, 0.13
+# A hanging thing whose shadow peaks below this, out of 255, casts next to nothing.
+FAINT_SHADE = 12
+# Turned copies of a fan blade that make up its smear, and how much the thin smear is strengthened.
+SMEAR_COPIES, SMEAR_LIFT = 61, 1.6
 
 # A trimmed picture with the world position of its top-left corner and its pixels per world pixel.
 Packed = tuple[Image.Image, float, float, float]
@@ -135,14 +148,14 @@ def spin_blur(
     square.paste(image, (round(reach + x * ratio), round(reach + (y + lift) * ratio)))
     bright = square.convert("RGBa")
     total = np.zeros((reach * 2, reach * 2, 4), np.float32)
-    turns = np.linspace(-sweep, sweep, 61)
+    turns = np.linspace(-sweep, sweep, SMEAR_COPIES)
     # The smear is densest where the blade is and thins out smoothly to both sides.
     weights = np.cos(turns / sweep * math.pi / 2) ** 2
     for turn, weight in zip(turns, weights, strict=True):
         total += np.asarray(bright.rotate(float(turn), Image.Resampling.BICUBIC)).astype(np.float32) * weight
     total /= weights.sum()
     # Lift the thin smear a little, or the fan would vanish over a pale floor.
-    total *= np.minimum(1.6, 255 / np.maximum(total[..., 3:4], 1))
+    total *= np.minimum(SMEAR_LIFT, 255 / np.maximum(total[..., 3:4], 1))
     smeared = Image.fromarray(np.clip(total, 0, 255).astype(np.uint8), "RGBa").convert("RGBA")
     return smeared, -reach / ratio, -lift - reach / ratio
 
@@ -155,7 +168,7 @@ def refuse_colour(image: Image.Image, key: str) -> None:
     """
     data = np.asarray(image).astype(np.int16)
     chroma = data[..., :3].max(axis=2) - data[..., :3].min(axis=2)
-    if ((chroma > 24) & (data[..., 3] > 40)).sum() > 20:
+    if ((chroma > STRAY_CHROMA) & (data[..., 3] > STRAY_ALPHA)).sum() > STRAY_PIXELS:
         raise ValueError(f"{key} should be a bare shadow but shows the object; bake it again")
 
 
@@ -163,8 +176,8 @@ def soft_shadows(image: Image.Image) -> Image.Image:
     """Let the faintest part of a cast shadow run out to nothing, so its cell never shows as a box."""
     data = np.asarray(image).copy()
     alpha = data[..., 3].astype(np.float32) / 255
-    is_shade = (data[..., :3].max(axis=2) < 40) & (alpha < 0.6)
-    t = np.clip((alpha - 0.012) / 0.13, 0, 1)
+    is_shade = (data[..., :3].max(axis=2) < SHADE_BRIGHTNESS) & (alpha < SHADE_OPACITY)
+    t = np.clip((alpha - SHADE_START) / SHADE_RAMP, 0, 1)
     data[..., 3] = np.where(is_shade, alpha * t * t * (3 - 2 * t) * 255, data[..., 3]).astype(np.uint8)
     return Image.fromarray(data)
 
@@ -177,7 +190,7 @@ def hanging_shadow(image: Image.Image) -> Image.Image:
     """
     alpha = np.asarray(image.getchannel("A")).astype(np.float32)
     peak = alpha.max()
-    if peak >= 12:
+    if peak >= FAINT_SHADE:
         t = np.clip(alpha / peak, 0, 1)
         alpha = HANGING_SHADE * t * t * (3 - 2 * t)
     data = np.asarray(image).copy()
@@ -259,7 +272,9 @@ def pack_group(sprites: dict[str, Packed]) -> tuple[list[Image.Image], dict[str,
     Returns:
         What ``pack_shelves`` returns for the best page width.
     """
-    packed = [pack_shelves(sprites, width) for width in PAGE_WIDTHS]
+    widest = max(image.width for image, *_ in sprites.values()) + 2 * GAP
+    widths = [width for width in PAGE_WIDTHS if width >= widest] or [widest]
+    packed = [pack_shelves(sprites, width) for width in widths]
     return min(packed, key=lambda result: sum(page.width * page.height for page in result[0]))
 
 
@@ -268,7 +283,7 @@ def pack_shelves(sprites: dict[str, Packed], page_width: int) -> tuple[list[Imag
 
     Args:
         sprites: The group's sprites by key.
-        page_width: Width of a page in pixels; a wider sprite gets a page as wide as it needs.
+        page_width: Width of a page in pixels, which the widest sprite must fit with a gap on both sides.
 
     Returns:
         The pages, and for each key its page, x, y, width and height there, its world offset and its
@@ -291,7 +306,7 @@ def pack_shelves(sprites: dict[str, Packed], page_width: int) -> tuple[list[Imag
         if y + h > PAGE:
             if pages:
                 pages[-1] = rounded_page(pages[-1], used)
-            pages.append(Image.new("RGBA", (max(page_width, w + GAP), max(PAGE, h + GAP))))
+            pages.append(Image.new("RGBA", (page_width, max(PAGE, h + GAP))))
             x, y, shelf, used = GAP, GAP, h, [0, 0]
         pages[-1].paste(image, (x, y))
         used = [max(used[0], x + w), max(used[1], y + h)]

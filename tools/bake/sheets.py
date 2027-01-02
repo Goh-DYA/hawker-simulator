@@ -9,8 +9,9 @@ from __future__ import annotations
 import json
 import math
 import os
+import sys
 import time
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Collection, Iterable
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -145,19 +146,27 @@ def _measure(corners: list[tuple[float, float, float]], turn: float, layer: str)
     return pad - min(xs), max(xs) + pad, pad - min(ys), max(ys) + pad
 
 
-def bake(
-    shots: list[Shot], ratio: float, samples: int, max_tiles: float = 260, is_quiet: bool = False, light: str = "hall"
-) -> None:
+def refuse_unknown(names: Collection[str], known: Collection[str]) -> None:
+    """Stop a script asked for something it does not bake, which would leave an old render in place.
+
+    Args:
+        names: The names given on the command line.
+        known: Every name the script accepts.
+    """
+    unknown = sorted(set(names) - set(known))
+    if unknown:
+        sys.exit(f"[bake] unknown: {', '.join(unknown)}\nknown names: {', '.join(sorted(known))}")
+
+
+def bake(shots: list[Shot], ratio: float, samples: int, max_tiles: float = 260, light: str = "hall") -> None:
     """Bake shots in as few renders as the tile budget allows, in one of the kit's lights."""
     # A sheet holds one kind of layer, because each layer needs its own render.
     queue = sorted(shots, key=lambda shot: shot.layer)
     while queue:
-        queue = _bake_sheet(queue, ratio, samples, max_tiles, is_quiet, light)
+        queue = _bake_sheet(queue, ratio, samples, max_tiles, light)
 
 
-def _bake_sheet(
-    queue: list[Shot], ratio: float, samples: int, max_tiles: float, is_quiet: bool, light: str
-) -> list[Shot]:
+def _bake_sheet(queue: list[Shot], ratio: float, samples: int, max_tiles: float, light: str) -> list[Shot]:
     """Bake the first shots of a queue and return the rest."""
     start = time.time()
     kit.reset(samples, light=light)
@@ -195,8 +204,7 @@ def _bake_sheet(
         layers[shot.layer].append(stand)
         _tube_reflection(stand.location)
     built = time.time()
-    if not is_quiet:
-        print(f"[bake] rendering {len(shots)} at {width:.0f}x{depth:.0f} tiles", flush=True)
+    print(f"[bake] rendering {len(shots)} at {width:.0f}x{depth:.0f} tiles", flush=True)
     image = Image.new("RGBA", (round(width * TILE_PX * ratio), round(depth * TILE_PX * ratio)))
     path = os.path.join(CACHE, f"sheet-{os.getpid()}.png")
     ground = bpy.data.objects.get("ground")
@@ -238,12 +246,11 @@ def _bake_sheet(
                 _feather(cell, min(0.14, 0.03 + 0.08 * shot.size[0]) * scale), -shot.reach[0], shot.reach[3], ratio
             ),
         )
-    if not is_quiet:
-        print(
-            f"[bake] {len(shots)} sprites, {image.width}x{image.height}, "
-            f"build {built - start:.1f}s, render {time.time() - built:.1f}s",
-            flush=True,
-        )
+    print(
+        f"[bake] {len(shots)} sprites, {image.width}x{image.height}, "
+        f"build {built - start:.1f}s, render {time.time() - built:.1f}s",
+        flush=True,
+    )
     return queue
 
 

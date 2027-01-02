@@ -130,7 +130,6 @@ def hedge(x0: float, x1: float, y0: float, y1: float, seed: int, height: float =
 
     def bump(x: float, y: float) -> float:
         """Return how far the clipped face strays from flat; shears never leave a perfect plane."""
-        # The shears never leave a perfect plane.
         return 0.016 * math.sin(x * 5.1 + seed) + 0.012 * math.sin(x * 13.7 + y * 9 + seed * 2)
 
     length = x1 - x0

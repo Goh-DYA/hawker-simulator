@@ -55,6 +55,7 @@ def main() -> None:
     parser.add_argument("--states", default="open,shut")
     parser.add_argument("--sheet")
     args = parser.parse_args()
+    sheets.refuse_unknown(args.names, [stall.id for stall in stalls.STALLS])
     shots = [
         shot
         for stall in stalls.STALLS

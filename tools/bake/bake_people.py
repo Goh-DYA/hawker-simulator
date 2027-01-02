@@ -238,6 +238,7 @@ def main() -> None:
         + [(look, "vendor") for look in cast.VENDORS]
         + [(look, "crew") for look in cast.CREW]
     )
+    sheets.refuse_unknown(args.names, {name for look, kind in everyone for name in (look.name, kind)})
     chosen = [
         (look, kind) for look, kind in everyone if not args.names or look.name in args.names or kind in args.names
     ]

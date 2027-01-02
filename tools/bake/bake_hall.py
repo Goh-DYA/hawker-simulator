@@ -30,6 +30,7 @@ def main() -> None:
     parser.add_argument("--samples", type=int, default=48)
     parser.add_argument("--sheet")
     args = parser.parse_args()
+    sheets.refuse_unknown(args.names, {*hall.PIECES, *(n.split(".")[0] for n in hall.PIECES)})
     names = [n for n in hall.PIECES if not args.names or n in args.names or n.split(".")[0] in args.names]
     shots = [shot for name in names for shot in shots_of(name)]
     for light, is_outside in (("hall", False), ("outdoor", True)):

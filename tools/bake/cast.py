@@ -337,7 +337,7 @@ GUESTS: tuple[Look, ...] = (
         "young_african_male",
         "short02",
         BLACK,
-        (("namuhekam_male_polo_shirt", "#e6e2d8"), ("cortu_cargo_pants", "#6b7280"), SNEAKERS),
+        (("namuhekam_male_polo_shirt", "#e6e2d8"), ("toigo_wool_pants", "#6b7280"), SNEAKERS),
         0.45,
         0.48,
         skin_tone=BROWN,

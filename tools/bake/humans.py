@@ -228,6 +228,8 @@ def recolour_tee(name: str, tone: str) -> str:
     ``tone`` is ``#rrggbb``, optionally followed by a pattern and its colour, for example
     ``#f2efe6:stripe:#2b4a78``. Patterns are ``stripe``, ``check`` and ``print``. A second colour
     after a slash dyes the jeans, for example ``#f2efe6/#8f8265``.
+
+    The result stays in the cache's ``tints`` folder; empty it after changing this function.
     """
     tone_, _, trousers = tone.partition("/")
     colour, pattern, second = [*tone_.split(":"), "", ""][:3]

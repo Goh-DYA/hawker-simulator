@@ -48,38 +48,22 @@ def save(name: str, image: Image.Image) -> str:
 
 
 def fit_text(
-    draw: ImageDraw.ImageDraw,
-    box: tuple[float, float, float, float],
-    content: str,
-    style: str,
-    fill: str,
-    stroke: str | None = None,
-    stroke_width: int = 0,
-    align: str = "center",
+    draw: ImageDraw.ImageDraw, box: tuple[float, float, float, float], content: str, style: str, fill: str
 ) -> None:
-    """Draw text as large as fits a box."""
+    """Draw text as large as fits a box, in its middle."""
     x0, y0, x1, y1 = box
     size = int((y1 - y0) * 1.25)
     while size > 6:
         face = font(style, size)
         left, top, right, bottom = draw.multiline_textbbox(
-            (0, 0), content, font=face, stroke_width=stroke_width, align="center", spacing=size * 0.12
+            (0, 0), content, font=face, align="center", spacing=size * 0.12
         )
         if right - left <= x1 - x0 and bottom - top <= y1 - y0:
             break
         size = int(size * 0.93)
-    x = (x0 + x1 - (right - left)) / 2 - left if align == "center" else x0 - left
+    x = (x0 + x1 - (right - left)) / 2 - left
     y = (y0 + y1 - (bottom - top)) / 2 - top
-    draw.multiline_text(
-        (x, y),
-        content,
-        font=face,
-        fill=fill,
-        stroke_width=stroke_width,
-        stroke_fill=stroke,
-        align="center" if align == "center" else "left",
-        spacing=size * 0.12,
-    )
+    draw.multiline_text((x, y), content, font=face, fill=fill, align="center", spacing=size * 0.12)
 
 
 def panel(

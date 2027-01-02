@@ -54,6 +54,7 @@ def main() -> None:
     parser.add_argument("--preview", action="store_true", help="only the first rotation and frame")
     parser.add_argument("--sheet", help="write a contact sheet here")
     args = parser.parse_args()
+    sheets.refuse_unknown(args.names, furniture.ITEMS)
     items = [furniture.ITEMS[n] for n in args.names] if args.names else list(furniture.ITEMS.values())
     shots = [shot for item in items for shot in shots_for(item, args.preview)]
     sheets.bake(shots, args.ratio, args.samples)

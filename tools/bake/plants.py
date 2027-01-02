@@ -64,12 +64,7 @@ def pot(radius: float, height: float, material: bpy.types.Material, rim: float =
 
 
 def blade(
-    points: Sequence[Vec3],
-    width: float,
-    material: bpy.types.Material,
-    fold: float = 0.25,
-    segments: int = 10,
-    droop_tip: bool = True,
+    points: Sequence[Vec3], width: float, material: bpy.types.Material, fold: float = 0.25, segments: int = 10
 ) -> bpy.types.Object:
     """A single leaf along a centre line, folded at the midrib and tapering at both ends."""
     curve = [Vector(p) for p in points]

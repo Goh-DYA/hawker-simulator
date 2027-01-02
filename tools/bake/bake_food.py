@@ -41,6 +41,7 @@ def main() -> None:
     parser.add_argument("--sheet")
     parser.add_argument("--part", default="0/1", help="which share of the list, such as 0/2")
     args = parser.parse_args()
+    sheets.refuse_unknown(args.names, {*food.DISHES, *(n.split("~")[0] for n in food.DISHES)})
     names = [n for n in food.DISHES if not args.names or n.split("~")[0] in args.names or n in args.names]
     index, count = (int(v) for v in args.part.split("/"))
     names = names[index::count]

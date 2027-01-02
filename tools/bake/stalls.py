@@ -83,7 +83,7 @@ def pot(
     r: float = 0.15,
     h: float = 0.17,
     fill: str | None = None,
-    lid: bool = False,
+    has_lid: bool = False,
     body: bpy.types.Material | None = None,
 ) -> None:
     """A stainless stock pot, open with something in it or lidded."""
@@ -114,7 +114,7 @@ def pot(
             0.007,
             body,
         )
-    if lid:
+    if has_lid:
         ball((x, y, z + h), (r * 0.99, r * 0.99, r * 0.22), body, 3)
         cylinder((x, y, z + h + r * 0.2), 0.02, 0.025, plastic("#1c1d1f"), sides=16)
     elif fill:
@@ -267,7 +267,7 @@ def bench_top(w: float, y: float, d: float = 0.56, z: float = BENCH_Z) -> None:
                 0.014,
             )
         else:
-            pot(x, y - 0.02, 0.245, 0.13, 0.2, lid=True)
+            pot(x, y - 0.02, 0.245, 0.13, 0.2, has_lid=True)
         x += 0.36
 
 
@@ -918,7 +918,7 @@ def mix(a: str, b: str, share: float) -> str:
     )
 
 
-def sign_art(stall: Stall, w: float, is_flat: bool = False) -> str:
+def sign_art(stall: Stall, w: float) -> str:
     """The lightbox sign: name, what it sells, unit number and food photographs."""
     main, second, accent = stall.colours
     back, ink = (main, second)
@@ -960,15 +960,7 @@ def sign_art(stall: Stall, w: float, is_flat: bool = False) -> str:
             "#23211f",
         ),
     ]
-    return signage.panel(
-        f"sign-{stall.id}-{wide}{'-flat' if is_flat else ''}",
-        wide,
-        high,
-        back,
-        parts,
-        border=mix(back, "#000000", 0.2),
-        edge=6,
-    )
+    return signage.panel(f"sign-{stall.id}-{wide}", wide, high, back, parts, border=mix(back, "#000000", 0.2), edge=6)
 
 
 def lightbox(stall: Stall, w: float, at: tuple[float, float, float], lean: float, high: float = 0.62) -> None:
@@ -1577,7 +1569,7 @@ def tiffin_lantern_bench(y: float) -> None:
             )
         pot(-0.35, 0, BENCH_Z, 0.17, 0.2, "#a8481a")
         pot(0.04, 0, BENCH_Z, 0.17, 0.2, "#c8781f")
-        pot(0.44, 0, BENCH_Z, 0.18, 0.18, lid=True)
+        pot(0.44, 0, BENCH_Z, 0.18, 0.18, has_lid=True)
         sink(0.98, 0)
 
     group(side_bench, (0.52, y, 0))
@@ -1639,7 +1631,7 @@ def jade_ladle_bench(y: float) -> None:
     pot(-1.5, y, BENCH_Z, 0.19, 0.22, "#f4efe0")
     ladle(-1.48, y, 1.06)
     pot(-1.05, y, BENCH_Z, 0.19, 0.22, "#f4efe0")
-    pot(-0.62, y, BENCH_Z, 0.15, 0.16, lid=True)
+    pot(-0.62, y, BENCH_Z, 0.15, 0.16, has_lid=True)
     sambal_row(-0.25, y + 0.1, BENCH_Z, ("#4f9a3a", "#b36b25", "#3a1a0a", "#efe6d0"))
     bowl_stack(0.42, y, BENCH_Z, 9, 0.095, "#eef1f2")
     bowl_stack(0.66, y, BENCH_Z, 8, 0.095, "#eef1f2")
@@ -1657,7 +1649,7 @@ def tamarind_leaf_bench(y: float) -> None:
         """Model the side bench around its own middle."""
         bench_top(2.5, 0)
         pot(-1.0, 0, BENCH_Z, 0.17, 0.2, "#c8781f", body=mat("#b98a3a", rough=0.3, metal=0.9))
-        pot(-0.6, 0, BENCH_Z, 0.15, 0.24, lid=True)
+        pot(-0.6, 0, BENCH_Z, 0.15, 0.24, has_lid=True)
         sambal_row(-0.3, 0.05, BENCH_Z, ("#f1ede0", "#b8371c", "#c06a22"))
         plate_stack(0.18, 0, BENCH_Z, 14, 0.12, "#c9ccce")
         plate_stack(0.44, 0, BENCH_Z, 11, 0.12, "#c9ccce")

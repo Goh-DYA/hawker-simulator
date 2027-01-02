@@ -541,24 +541,30 @@ def cucumber(x: float, y: float, z: float, count: int = 4, step: float = 0.012, 
 
 
 def egg_half(
-    x: float, y: float, z: float, turn: float = 0.0, braised: bool = False, soft: bool = False, size: float = 0.021
+    x: float,
+    y: float,
+    z: float,
+    turn: float = 0.0,
+    is_braised: bool = False,
+    is_soft: bool = False,
+    size: float = 0.021,
 ) -> None:
     """Half a boiled egg, cut side up."""
 
     def build() -> None:
         """Model the white, its braised face if it has one, and the yolk."""
-        white = mat("#c79462" if braised else "#fbf9f2", rough=0.25, coat=0.3, sss=0.1)
+        white = mat("#c79462" if is_braised else "#fbf9f2", rough=0.25, coat=0.3, sss=0.1)
         lathe([(0, -0.6), (0.5, -0.48), (0.86, -0.2), (1, 0.04), (0, 0.04)], white, sides=36).scale = (
             size,
             size * 0.76,
             size * 0.7,
         )
-        if braised:
+        if is_braised:
             cylinder((0, 0, 0.001), size * 0.72, 0.0008, mat("#f3e6d0", rough=0.3), bevel=0.0002).scale = (1, 0.76, 1)
         ball(
             (size * 0.06, 0, 0.0008),
             (size * 0.5, size * 0.46, size * 0.16),
-            mat("#ee8f1c" if soft else "#f1b432", rough=0.2 if soft else 0.5, coat=0.6 if soft else 0.0),
+            mat("#ee8f1c" if is_soft else "#f1b432", rough=0.2 if is_soft else 0.5, coat=0.6 if is_soft else 0.0),
             3,
         )
 
@@ -2827,7 +2833,7 @@ def ban_mian(v: str) -> None:
             4,
             0.2,
         )
-        egg_half(-0.018, 0.026, z + 0.004, 0.4, soft=True)
+        egg_half(-0.018, 0.026, z + 0.004, 0.4, is_soft=True)
         slices(
             0.03,
             -0.02,
@@ -3593,7 +3599,7 @@ def appam() -> None:
     mound(0.052, -0.064, z, 0.02, 0.016, 0.011, mat("#d9782a", rough=0.6, bump=0.8, bump_scale=200), 0.05)
 
 
-def sweet_soup(colour: str, seed: int, clear: float = 0.0, rim: str = "#8a2f5a") -> float:
+def sweet_soup(colour: str, clear: float = 0.0, rim: str = "#8a2f5a") -> float:
     """Fill a dessert bowl with a sweet soup; returns the height toppings sit at."""
     h = bowl("#f1efe6", r=0.086, h=0.05, rim=rim)
     return broth(colour, 0.086, h, clear=clear) + 0.001
@@ -3602,7 +3608,7 @@ def sweet_soup(colour: str, seed: int, clear: float = 0.0, rim: str = "#8a2f5a")
 @dish("cheng-tng")
 def cheng_tng() -> None:
     """Cheng tng: longans, ginkgo nuts, lotus seeds and barley in clear syrup."""
-    z = sweet_soup("#c98a3c", 1, 0.45)
+    z = sweet_soup("#c98a3c", 0.45)
     for x, y in ((-0.03, 0.022), (0.004, 0.034), (0.034, 0.012), (-0.01, -0.006)):
         ball((x, y, z + 0.002), (0.0115, 0.0105, 0.0085), mat("#e2c79a", rough=0.08, coat=0.9, alpha=0.85), 3)
     lumps(
@@ -3626,7 +3632,7 @@ def cheng_tng() -> None:
 @dish("orh-nee")
 def orh_nee() -> None:
     """Orh nee: smooth yam paste with ginkgo nuts and pumpkin."""
-    z = sweet_soup("#a58ab0", 1)
+    z = sweet_soup("#a58ab0")
     ball((0, 0, z), (0.074, 0.074, 0.009), mat("#a88db5", rough=0.18, coat=0.6, vary=0.1, vary_scale=30), 4, 0.04)
     swirl(z + 0.009, 0.01, 0.05, 2.0, 0.003, "#bda3c8")
     for i in range(7):
@@ -3643,7 +3649,7 @@ def orh_nee() -> None:
 @dish("tau-suan")
 def tau_suan() -> None:
     """Tau suan: split mung beans in thick syrup with fried dough rings."""
-    z = sweet_soup("#cf9a2c", 1)
+    z = sweet_soup("#cf9a2c")
     strew(
         [lambda: ball((0, 0, 0), (0.004, 0.0032, 0.0022), mat("#f1cf4a", rough=0.2, coat=0.6), 1)],
         flat(0, 0, z, 0.072, 0.072, 230, 3),
@@ -3663,7 +3669,7 @@ def tau_suan() -> None:
 @dish("green-bean-soup")
 def green_bean_soup() -> None:
     """Green bean soup with a few sago pearls."""
-    z = sweet_soup("#5a5a24", 1)
+    z = sweet_soup("#5a5a24")
     strew(
         [
             lambda: ball((0, 0, 0), (0.0042, 0.0033, 0.003), mat("#7a8a34", rough=0.3, coat=0.4), 1),
@@ -3682,7 +3688,7 @@ def green_bean_soup() -> None:
 @dish("black-sesame-paste")
 def black_sesame() -> None:
     """Black sesame paste with a pale swirl and sesame seeds."""
-    z = sweet_soup("#17130f", 1)
+    z = sweet_soup("#17130f")
     ball((0, 0, z - 0.002), (0.076, 0.076, 0.005), mat("#1a1512", rough=0.08, coat=1.0), 4, 0.02)
     swirl(z + 0.003, 0.004, 0.05, 2.2, 0.002, "#4a423a")
     strew(

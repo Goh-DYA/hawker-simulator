@@ -6,8 +6,9 @@ Python models of everything in the hall, rendered with Blender into the sprites 
 
 1. Make a Python environment outside the repository and install `bpy` 5.3.1 (Blender as a module, which needs Python 3.13), `numpy` and `pillow`. Another Blender version may light or shade the models differently, so bake everything again after changing it.
 2. Choose a cache folder outside the repository and point `BAKE_CACHE` at it. It holds the downloaded sources and every raw render.
-3. Fill the cache with the CC0 sources listed in [ASSET_PROVENANCE.md](../../docs/release/ASSET_PROVENANCE.md): Poly Haven models in `ph/<name>/`, Poly Haven textures in `tx/<name>/`, MakeHuman assets in `mhassets/`, and the MPFB add-on that builds the people. Check the licence of every new MakeHuman asset, because the community packs mix CC0 with other licences; only CC0 may be used.
-4. Install the Inter and JetBrains Mono fonts, which the signs are set in.
+3. Fill the cache with the CC0 sources listed in [ASSET_PROVENANCE.md](../../docs/release/ASSET_PROVENANCE.md): Poly Haven models in `ph/<name>/`, Poly Haven textures in `tx/<name>/`, and MakeHuman assets in `mhassets/`. Check the licence of every new MakeHuman asset in its `.mhclo`, `.mhmat` and `.obj` files, because the community packs mix CC0 with other licences; only CC0 may be used, and an asset whose files disagree may not.
+4. Install MPFB 2.0.18, the add-on that builds the people, as a Blender extension: download its zip from [extensions.blender.org](https://extensions.blender.org/add-ons/mpfb/) and unpack it into `extensions/user_default/mpfb/` in Blender's user folder (`~/.config/blender/5.3/` on Linux).
+5. Install the Inter and JetBrains Mono fonts, which the signs are set in, as one static file per weight (such as `Inter-Black.otf` and `JetBrainsMono-ExtraBold.ttf`) under `/usr/share/fonts` or `/usr/local/share/fonts`; the kit looks nowhere else.
 
 ## Baking
 

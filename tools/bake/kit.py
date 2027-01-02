@@ -70,12 +70,11 @@ class Sprite:
 # --------------------------------------------------------------------------- scene
 
 
-def reset(samples: int = 64, has_ground: bool = True, light: str = "hall") -> None:
+def reset(samples: int = 64, light: str = "hall") -> None:
     """Empty the file and set up the renderer, the light and the shadow-catching ground.
 
     Args:
         samples: Path-tracing samples a pixel.
-        has_ground: Whether to add the plane that only catches shadows.
         light: A key of ``LIGHTS``.
     """
     rays = LIGHTS[light]
@@ -158,11 +157,10 @@ def reset(samples: int = 64, has_ground: bool = True, light: str = "hall") -> No
     camera = bpy.data.objects.new("camera", camera_data)
     scene.collection.objects.link(camera)
     scene.camera = camera
-    if has_ground:
-        bpy.ops.mesh.primitive_plane_add(size=60)
-        ground = bpy.context.object
-        ground.name = "ground"
-        ground.is_shadow_catcher = True
+    bpy.ops.mesh.primitive_plane_add(size=60)
+    ground = bpy.context.object
+    ground.name = "ground"
+    ground.is_shadow_catcher = True
 
 
 def render_view(x0: float, x1: float, y0: float, y1: float, ratio: float, path: str) -> Image.Image:
@@ -330,23 +328,15 @@ def mat(
     return material
 
 
-def image_mat(
-    path: str, rough: float = 0.4, emit: float = 0.0, coat: float = 0.0, scale: float = 1.0
-) -> bpy.types.Material:
+def image_mat(path: str, rough: float = 0.4, emit: float = 0.0, coat: float = 0.0) -> bpy.types.Material:
     """Make a material showing an image through the object's UV map (signs, menus, posters)."""
-    key = f"image:{path}:{rough}:{emit}:{coat}:{scale}"
+    key = f"image:{path}:{rough}:{emit}:{coat}"
     if key in _MATERIALS:
         return _MATERIALS[key]
     material, bsdf = _new(f"i{len(_MATERIALS)}")
     nodes, links = material.node_tree.nodes, material.node_tree.links
     texture = nodes.new("ShaderNodeTexImage")
     texture.image = bpy.data.images.load(os.path.abspath(path), check_existing=True)
-    if scale != 1:
-        coord = nodes.new("ShaderNodeTexCoord")
-        mapping = nodes.new("ShaderNodeMapping")
-        mapping.inputs["Scale"].default_value = (scale, scale, scale)
-        links.new(coord.outputs["UV"], mapping.inputs[0])
-        links.new(mapping.outputs[0], texture.inputs[0])
     links.new(texture.outputs[0], bsdf.inputs["Base Color"])
     links.new(texture.outputs[1], bsdf.inputs["Alpha"])
     bsdf.inputs["Roughness"].default_value = rough
@@ -365,13 +355,11 @@ def scanned(
     tint_amount: float = 0.0,
     rough_shift: float = 0.0,
     bump: float = 1.0,
-    offset: Vec3 = (0, 0, 0),
     saturation: float = 1.0,
     value: float = 1.0,
-    rotate: Vec3 = (0, 0, 0),
 ) -> bpy.types.Material:
     """Make a box-projected material from a scanned texture set, ``size`` tiles across."""
-    key = repr(("scan", name, size, tint, tint_amount, rough_shift, bump, offset, saturation, value, rotate))
+    key = repr(("scan", name, size, tint, tint_amount, rough_shift, bump, saturation, value))
     if key in _MATERIALS:
         return _MATERIALS[key]
     folder = os.path.join(CACHE, "tx", name, "textures")
@@ -386,8 +374,6 @@ def scanned(
     coord = nodes.new("ShaderNodeTexCoord")
     mapping = nodes.new("ShaderNodeMapping")
     mapping.inputs["Scale"].default_value = (1 / size,) * 3
-    mapping.inputs["Location"].default_value = offset
-    mapping.inputs["Rotation"].default_value = rotate
     links.new(coord.outputs["Object"], mapping.inputs[0])
 
     def texture(part: str, is_colour: bool) -> bpy.types.Node | None:
@@ -450,10 +436,9 @@ def tiles(
     rough: float = 0.18,
     height: float | None = None,
     gap: float = 0.035,
-    is_checker: bool = False,
 ) -> bpy.types.Material:
     """Make glazed wall or floor tile, box-projected so it runs straight on every face."""
-    key = repr(("tile", colour, grout, size, second, rough, height, gap, is_checker))
+    key = repr(("tile", colour, grout, size, second, rough, height, gap))
     if key in _MATERIALS:
         return _MATERIALS[key]
     material, bsdf = _new(f"t{len(_MATERIALS)}")
@@ -507,23 +492,7 @@ def tiles(
     brick.inputs["Color2"].default_value = linear(second) if second else (*(c * 0.86 for c in base[:3]), 1)
     brick.inputs["Mortar"].default_value = linear(grout)
     links.new(combine.outputs[0], brick.inputs[0])
-    out = brick.outputs[0]
-    if is_checker:
-        checker = nodes.new("ShaderNodeTexChecker")
-        checker.inputs["Scale"].default_value = 1 / size
-        checker.inputs["Color1"].default_value = linear(colour)
-        checker.inputs["Color2"].default_value = linear(second or "#ffffff")
-        nudge = nodes.new("ShaderNodeVectorMath")
-        nudge.inputs[1].default_value = (1e-4, 1e-4, 1e-4)
-        links.new(combine.outputs[0], nudge.inputs[0])
-        links.new(nudge.outputs[0], checker.inputs[0])
-        mix = nodes.new("ShaderNodeMix")
-        mix.data_type = "RGBA"
-        links.new(brick.outputs[1], mix.inputs[0])
-        links.new(checker.outputs[0], mix.inputs[6])
-        mix.inputs[7].default_value = linear(grout)
-        out = mix.outputs[2]
-    links.new(out, bsdf.inputs["Base Color"])
+    links.new(brick.outputs[0], bsdf.inputs["Base Color"])
     ramp = nodes.new("ShaderNodeMapRange")
     ramp.inputs[3].default_value = rough
     ramp.inputs[4].default_value = 0.8
@@ -753,7 +722,7 @@ def sheet(corners: Sequence[Vec3], material: bpy.types.Material) -> bpy.types.Ob
 
 
 def poster(
-    centre: Vec3, width: float, height: float, material: bpy.types.Material, face: str = "south", lean: float = 0.0
+    centre: Vec3, width: float, height: float, material: bpy.types.Material, face: str = "south"
 ) -> bpy.types.Object:
     """Add an upright picture facing a compass direction, or lying flat (``up``)."""
     w, h = width / 2, height / 2
@@ -762,7 +731,7 @@ def poster(
     else:
         obj = sheet([(-w, 0, -h), (w, 0, -h), (w, 0, h), (-w, 0, h)], material)
         obj.rotation_euler = Euler(
-            (-lean, 0, {"south": 0, "east": math.pi / 2, "north": math.pi, "west": -math.pi / 2}[face])
+            (0, 0, {"south": 0, "east": math.pi / 2, "north": math.pi, "west": -math.pi / 2}[face])
         )
     obj.location = centre
     return obj
@@ -818,24 +787,19 @@ def disc(radius_x: float, radius_y: float, steps: int = 64) -> list[tuple[float,
     ]
 
 
-def text(
-    content: str, centre: Vec3, size: float, material: bpy.types.Material, face: str = "south", depth: float = 0.01
-) -> bpy.types.Object:
-    """Add raised lettering."""
+def text(content: str, centre: Vec3, size: float, material: bpy.types.Material) -> bpy.types.Object:
+    """Add raised lettering that faces south."""
     curve = bpy.data.curves.new("text", "FONT")
     curve.body = content
     curve.size = size
-    curve.extrude = depth
+    curve.extrude = 0.01
     curve.align_x = "CENTER"
     curve.align_y = "CENTER"
     curve.materials.append(material)
     obj = bpy.data.objects.new("text", curve)
     bpy.context.scene.collection.objects.link(obj)
     obj.location = centre
-    if face != "up":
-        obj.rotation_euler = Euler(
-            (math.pi / 2, 0, {"south": 0, "east": math.pi / 2, "north": math.pi, "west": -math.pi / 2}[face])
-        )
+    obj.rotation_euler = Euler((math.pi / 2, 0, 0))
     return obj
 
 
@@ -878,7 +842,6 @@ def model(
     height: float | None = None,
     width: float | None = None,
     turn: float = 0.0,
-    scale: float = 1.0,
     only: Callable[[str], bool] | None = None,
     tilt: tuple[float, float] = (0, 0),
 ) -> bpy.types.Object:
@@ -890,7 +853,6 @@ def model(
         height: Target height.
         width: Target width, used when no height is given.
         turn: Rotation about z.
-        scale: Extra scale on top.
         only: Keeps the mesh objects whose name passes (sets often hold several plants).
         tilt: Rotation about x and y.
     """
@@ -925,7 +887,7 @@ def model(
             low = Vector(map(min, low, point))
             high = Vector(map(max, high, point))
     size = high - low
-    factor = scale * (height / size.z if height else width / max(size.x, size.y) if width else 1)
+    factor = height / size.z if height else width / max(size.x, size.y) if width else 1
     collection.instance_offset = ((low.x + high.x) / 2, (low.y + high.y) / 2, low.z)
     instance = bpy.data.objects.new(name, None)
     instance.instance_type = "COLLECTION"

@@ -60,10 +60,12 @@ def clean_piece(source: np.ndarray, size: int, rng: np.random.Generator) -> np.n
     return best
 
 
-def hall_floor(px: int = 128, per_tile: int = 3) -> Image.Image:
+def hall_floor() -> Image.Image:
     """Grey quarry tile with terracotta aisles, three tiles to the metre."""
-    side = SPAN * px
-    tile = 43 if per_tile == 3 else px // per_tile
+    side = SPAN * 128
+    per_tile = 3
+    # Laid a pixel too large, so that each tile has whole pixels, and shrunk to size at the end.
+    tile = 43
     laid = SPAN * per_tile * tile
     rng = np.random.default_rng(4)
     clay = level(scan("red_brick_pavers", 1024), (0.60, 0.39, 0.30), 0.8)

@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import os
 
-# The folder outside the repository that holds the sources and every render (see README.md).
-CACHE = os.environ.get("BAKE_CACHE", "scratch/bake-cache")
+if not os.environ.get("BAKE_CACHE"):
+    raise RuntimeError("set BAKE_CACHE to the folder for sources and renders (see tools/bake/README.md)")
+# The folder outside the repository that holds the sources and every render.
+CACHE = os.environ["BAKE_CACHE"]
 # Raw renders, one folder for each kind of sprite.
 OUT = os.path.join(CACHE, "out")
 # World pixels per tile in the game.
