@@ -15,19 +15,19 @@ The hall, stalls, furniture, food and people are drawn from sprites rendered in 
 | Check | Result |
 |---|---|
 | Date and Node.js version | 2027-01-02, Node.js `v22.24.0` (Linux) |
-| `npm run typecheck`, `npm run lint`, `CI=true npx vitest run`, `npm run build`, `npm run test:ssr` (the steps of `test:release`) | **Pass**: typecheck, lint with no warnings, 126 Vitest files / 1,621 tests (1 skipped: the gallery-fixture generator), Vinext build, 2 rendered-output/offline-shell assertions |
+| `npm run typecheck`, `npm run lint`, `CI=true npx vitest run`, `npm run build`, `npm run test:ssr` (the steps of `test:release`) | **Pass**: typecheck, lint with no warnings, 127 Vitest files / 1,646 tests (1 skipped: the gallery-fixture generator), Vinext build, 2 rendered-output/offline-shell assertions |
 | `npm run build:vercel` (native Next.js Vercel build) | **Pass on the second run**. The first run compiled, then Next.js 16.4.3 exited with an error to announce its own security advisories |
 | `npm audit --omit=dev --audit-level=high` | **Pass**, with two moderate findings: `next` 16.4.3 (fixed in 16.5.3) and the `semver` inside `sharp` |
 | `ruff check`, `ruff format --check` and `mypy` on `tools/bake/` | **Pass** |
-| Service-worker build ID (Linux build) | `7acb37faab69` |
-| `benchmark-80-agents` mean and p95 per fixed step | 0.067 ms and 0.077 ms |
+| Service-worker build ID (Linux build) | `c87a4b9bd2d2` |
+| `benchmark-80-agents` mean and p95 per fixed step | 0.111 ms and 0.125 ms |
 | Size of `public/art/` | 19.6 MB in 126 sprite groups |
 | Art loaded before the starter hall opens | 6.9 MB, against a budget of 2 MB |
-| Texture pixels in use on standard quality | 42 million in the starter hall and 67 million in a full hall with 16 stalls, about 220 MB and 360 MB with mipmaps, against a budget of 128 MB; lower-end mode uses a quarter of the art's share |
+| Texture pixels in use on standard quality | 42 million in the starter hall and 67 million in a full hall with 16 stalls, about 220 MB and 360 MB with mipmaps, against a budget of 128 MB; lower-end mode uses a quarter of the art's share, and the high-contrast view holds none of it |
 
 The download and memory figures exceed the [budgets](TEST_PLAN.md#budgets), which were set when the world was painted in the browser. Whether they hold on real devices is unmeasured.
 
-A development-browser pass (Chromium with a software renderer) looked at the small and the full-size hall at midday, dusk and night, at 1x and 2x pixel density, and at a phone-sized viewport; played the tutorial, building and an open centre; and compared bursts of 40 consecutive frames for flicker. The only abrupt change found was a guest turning a quarter in one frame. A second pass on 2027-01-02 switched high contrast on and off in a full hall, blocked the art at the start and let it recover, and found no missing texture. That renderer ran at 3 to 15 frames a second, which says nothing about real hardware: the frame rate on a graphics card or a phone and offline play in a real browser remain unmeasured, and no person has reviewed the art.
+A development-browser pass (Chromium with a software renderer) looked at the small and the full-size hall at midday, dusk and night, at 1x and 2x pixel density, and at a phone-sized viewport; played the tutorial, building and an open centre; and compared bursts of 40 consecutive frames for flicker. The only abrupt change found was a guest turning a quarter in one frame. A second pass on 2027-01-02 switched high contrast on and off in a full hall, changed the quality mode while playing, blocked the art at the start and let it recover, moved the tile cursor with the keyboard, and found no missing texture. That renderer ran at 3 to 15 frames a second, which says nothing about real hardware: the frame rate on a graphics card or a phone and offline play in a real browser remain unmeasured, and no person has reviewed the art.
 
 ## Content `1.8.0` working-source validation
 
