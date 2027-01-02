@@ -18,8 +18,8 @@ export const SW_MESSAGE = {
 /** How long the page waits for the worker to answer a cache-warming request. */
 export const WARM_CACHE_TIMEOUT_MS = 20_000;
 
-/** Ends the name of every art file the worker keeps for good; `public/sw.js` has the same pattern. */
-const HASHED_ART_NAME = /\.[0-9a-f]{8}\.(webp|json)$/;
+/** An art file whose name changes with its content; `is_hashed_art` in `public/sw.js` agrees. */
+const HASHED_ART = /\/art\/.+\.[0-9a-f]{8}\.(webp|json)$/;
 
 /**
  * Callbacks for the offline status the UI shows: the offline cache is ready, an update is ready,
@@ -51,7 +51,7 @@ async function warmRuntimeCache(
     .map((entry) => entry.name)
     .filter((url) => url.startsWith(location.origin))
     // The worker keeps these in a cache of their own (see `warm_art`), which outlives an update.
-    .filter((url) => !HASHED_ART_NAME.test(url));
+    .filter((url) => !HASHED_ART.test(url));
   const urls = [...new Set([location.origin + "/", ...resourceUrls])];
   const channel = new MessageChannel();
   const result = await new Promise<{ ok: boolean; failed: number }>((resolve, reject) => {

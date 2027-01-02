@@ -98,6 +98,7 @@ describe("registerPwa", () => {
       `${ORIGIN}/_next/app.js`,
       `${ORIGIN}/art/pages/hall-0.11111111.webp`,
       `${ORIGIN}/art/welcome.webp`,
+      `${ORIGIN}/icons/badge.11111111.webp`,
       "https://elsewhere.test/font.woff2",
     ]);
     const handlers = {
@@ -111,7 +112,12 @@ describe("registerPwa", () => {
     expect(posted).toEqual([
       {
         type: "WARM_CACHE",
-        urls: [`${ORIGIN}/`, `${ORIGIN}/_next/app.js`, `${ORIGIN}/art/welcome.webp`],
+        urls: [
+          `${ORIGIN}/`,
+          `${ORIGIN}/_next/app.js`,
+          `${ORIGIN}/art/welcome.webp`,
+          `${ORIGIN}/icons/badge.11111111.webp`,
+        ],
       },
       { type: "WARM_ART", url: `${ORIGIN}/art/${ART_MANIFEST_NAME}` },
     ]);

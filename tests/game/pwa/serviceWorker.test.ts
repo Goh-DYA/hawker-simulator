@@ -25,7 +25,8 @@ function create_browser() {
   const storage = new Map<string, Map<string, Response>>();
   const files = new Map<string, string>(SHELL.map((path) => [path, path]));
   const requests: string[] = [];
-  let is_full = false;
+  /** How many files the browser has room for. */
+  let room = Infinity;
 
   async function fetch_file(target: Target): Promise<Response> {
     const { pathname } = new URL(url_of(target));
@@ -40,7 +41,8 @@ function create_browser() {
     const entries = storage.get(name) ?? new Map<string, Response>();
     storage.set(name, entries);
     const put = async (target: Target, response: Response) => {
-      if (is_full) throw new Error("QuotaExceededError");
+      const kept = [...storage.values()].reduce((count, cache) => count + cache.size, 0);
+      if (kept >= room) throw new DOMException("No room is left", "QuotaExceededError");
       entries.set(url_of(target), response);
     };
     const add = async (target: Target) => {
@@ -123,8 +125,8 @@ function create_browser() {
     requests,
     start_worker,
     publish_art,
-    fill_up: () => {
-      is_full = true;
+    limit_room: (files_kept: number) => {
+      room = files_kept;
     },
     list_art: () =>
       [...(storage.get("hawker-simulator-art")?.keys() ?? [])]
@@ -184,13 +186,37 @@ describe("the service worker's art cache", () => {
     expect(browser.list_art()).not.toContain("/art/pages/hall-0.22222222.webp");
   });
 
+  it("drops the older art first when there is no room for both", async () => {
+    const browser = create_browser();
+    const worker = browser.start_worker("hawker-simulator-1");
+    await worker.activate();
+    await worker.warm_art(ORIGIN + browser.publish_art("11111111"));
+    browser.limit_room(SHELL.length + list_release("11111111").length);
+    await worker.warm_art(ORIGIN + browser.publish_art("22222222"));
+    expect(browser.list_art()).toEqual(list_release("22222222"));
+  });
+
+  it("stops downloading art once the storage is full", async () => {
+    expect_console_warning(/\[sw\] 5 art files could not be kept/);
+    const browser = create_browser();
+    const worker = browser.start_worker("hawker-simulator-1");
+    await worker.activate();
+    browser.limit_room(SHELL.length);
+    const manifest = browser.publish_art("11111111");
+    browser.requests.length = 0;
+    await worker.warm_art(ORIGIN + manifest);
+    // The manifest is read once, then the first few downloads find that there is no room.
+    expect(browser.requests).toHaveLength(5);
+    expect(browser.list_art()).toEqual([]);
+  });
+
   it("still shows a picture the browser has no room to keep", async () => {
     expect_console_warning(/\[sw\] an art file could not be kept/);
     const browser = create_browser();
     const worker = browser.start_worker("hawker-simulator-1");
     await worker.activate();
     browser.publish_art("11111111");
-    browser.fill_up();
+    browser.limit_room(SHELL.length);
     expect((await worker.get("/art/thumb/stool.11111111.webp")).ok).toBe(true);
   });
 

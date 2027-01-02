@@ -1,4 +1,4 @@
-const BUILD_ID = "hawker-simulator-1.0.0-7acb37faab69";
+const BUILD_ID = "hawker-simulator-1.0.0-34497c4ecadf";
 const CACHE_PREFIX = "hawker-simulator-";
 const SHELL_CACHE = `${BUILD_ID}-shell`;
 const RUNTIME_CACHE = `${BUILD_ID}-runtime`;
@@ -54,44 +54,68 @@ async function read_art(request) {
   return response;
 }
 
-/** Makes sure an art file is kept; throws when it cannot be fetched or stored. */
-async function keep_art(cache, url) {
-  if (!(await cache.match(url))) await cache.add(url);
-}
-
 /**
- * Downloads every page and thumbnail an art manifest lists, then drops the art it no longer lists.
- * A file that fails is left for the next visit; nothing is dropped until all of them are here, so
- * an older page of the game that is still open keeps its art.
+ * Keeps the art files that are not kept yet, a few at a time.
+ *
+ * It stops when the storage is full, because every further download would be thrown away.
+ * @returns How many files are still missing, and whether that is for want of room.
  */
-async function warm_art(manifest_url) {
-  const cache = await caches.open(ART_CACHE);
-  await keep_art(cache, manifest_url);
-  const manifest = await (await cache.match(manifest_url)).json();
-  const pages = Object.values(manifest.groups).flatMap((group) => group.pages);
-  const folder = new URL(ART_FOLDER, self.location.origin).href;
-  const wanted = [
-    ...[...pages, ...Object.values(manifest.ground)].map((name) => `${folder}pages/${name}`),
-    ...Object.values(manifest.thumbs).map((name) => `${folder}thumb/${name}`),
-  ];
-  const waiting = [...wanted];
-  let failed = 0;
+async function keep_art(cache, urls) {
+  const waiting = [...urls];
+  let missing = 0;
+  let is_full = false;
   const download = async () => {
     for (let url = waiting.shift(); url; url = waiting.shift()) {
-      await keep_art(cache, url).catch(() => {
-        failed += 1;
-      });
+      try {
+        if (!(await cache.match(url))) await cache.add(url);
+      } catch (error) {
+        missing += 1;
+        if (error?.name === "QuotaExceededError") {
+          is_full = true;
+          missing += waiting.splice(0).length;
+        }
+      }
     }
   };
   await Promise.all(Array.from({ length: ART_DOWNLOADS }, download));
-  if (failed > 0) {
-    console.warn(`[sw] ${failed} art files could not be kept for offline play`);
+  return { missing, is_full };
+}
+
+/** Drops the kept art that is not in a list, and tells how many files that was. */
+async function drop_other_art(cache, urls) {
+  const wanted = new Set(urls);
+  const others = (await cache.keys()).filter((request) => !wanted.has(request.url));
+  await Promise.all(others.map((request) => cache.delete(request)));
+  return others.length;
+}
+
+/**
+ * Keeps everything an art manifest lists, then drops the art of earlier releases.
+ *
+ * The older art goes first only when there is no room for both. A file that fails is left for the
+ * next visit, and until all of the new art is here the older art stays.
+ */
+async function warm_art(manifest_url) {
+  const cache = await caches.open(ART_CACHE);
+  const response = (await cache.match(manifest_url)) ?? (await fetch(manifest_url));
+  if (!response.ok) throw new Error(`The art manifest answered ${response.status}`);
+  const manifest = await response.json();
+  const pages = Object.values(manifest.groups).flatMap((group) => group.pages);
+  const folder = new URL(ART_FOLDER, self.location.origin).href;
+  const wanted = [
+    manifest_url,
+    ...[...pages, ...Object.values(manifest.ground)].map((name) => `${folder}pages/${name}`),
+    ...Object.values(manifest.thumbs).map((name) => `${folder}thumb/${name}`),
+  ];
+  let { missing, is_full } = await keep_art(cache, wanted);
+  if (is_full && (await drop_other_art(cache, wanted)) > 0) {
+    ({ missing } = await keep_art(cache, wanted));
+  }
+  if (missing > 0) {
+    console.warn(`[sw] ${missing} art files could not be kept for offline play`);
     return;
   }
-  const current = new Set([manifest_url, ...wanted]);
-  for (const request of await cache.keys()) {
-    if (!current.has(request.url)) await cache.delete(request);
-  }
+  await drop_other_art(cache, wanted);
 }
 
 self.addEventListener("message", (event) => {
