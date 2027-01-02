@@ -9,9 +9,7 @@ import argparse
 import json
 import math
 import os
-import sys
-
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from functools import partial
 
 import cast
 import humans
@@ -23,23 +21,43 @@ FACINGS = {"south": 0.0, "north": math.pi, "east": math.pi / 2}
 TRAY = "#4a2a1c"
 
 
+def carry_step(step: int) -> humans.Pose:
+    """One drawing of the walking cycle with a tray in the hands."""
+    return humans.carrying(humans.walk(step))
+
+
+def carry_still() -> humans.Pose:
+    """Standing with a tray in the hands."""
+    return humans.carrying(humans.relaxed())
+
+
 def poses_for(kind: str) -> dict[str, tuple[humans.PoseMaker, str]]:
     """Map pose names to their joint table and what the hands hold."""
-    walks = {f"walk{i}": ((lambda i=i: humans.walk(i)), "") for i in range(humans.WALK_FRAMES)}
-    carries = {f"carry-walk{i}": ((lambda i=i: humans.carrying(humans.walk(i))), "tray") for i in range(humans.WALK_FRAMES)}
+    walks = {f"walk{i}": (partial(humans.walk, i), "") for i in range(humans.WALK_FRAMES)}
+    carries = {f"carry-walk{i}": (partial(carry_step, i), "tray") for i in range(humans.WALK_FRAMES)}
     stand = {"stand": (humans.relaxed, "")}
+    holding = {"carry": (carry_still, "tray")}
     if kind == "guest":
-        eats = {f"eat{i}": ((lambda b=b: humans.sitting(b)), "spoon") for i, b in enumerate((0.0, 0.26, 0.5, 0.7))}
-        return {**stand, "glance": (humans.glancing, ""), "phone": (humans.phoning, "phone"), **walks, "sit": (humans.sitting, ""), **eats, "carry": (lambda: humans.carrying(humans.relaxed()), "tray"), **carries}
+        eats = {f"eat{i}": (partial(humans.sitting, b), "spoon") for i, b in enumerate((0.0, 0.26, 0.5, 0.7))}
+        return {
+            **stand,
+            "glance": (humans.glancing, ""),
+            "phone": (humans.phoning, "phone"),
+            **walks,
+            "sit": (humans.sitting, ""),
+            **eats,
+            **holding,
+            **carries,
+        }
     if kind == "crew":
-        wipes = {f"wipe{i}": ((lambda i=i: humans.wiping(i)), "cloth") for i in range(4)}
-        return {**stand, **walks, **carries, **wipes}
+        wipes = {f"wipe{i}": (partial(humans.wiping, i), "cloth") for i in range(4)}
+        return {**stand, **walks, **holding, **carries, **wipes}
     return {
         "idle0": (humans.relaxed, ""),
         "idle1": (humans.glancing, ""),
-        "order0": (lambda: humans.serving(0), ""),
-        "order1": (lambda: humans.serving(1), ""),
-        **{f"prepare{i}": ((lambda i=i: humans.working(i)), "ladle") for i in range(4)},
+        "order0": (partial(humans.serving, 0), ""),
+        "order1": (partial(humans.serving, 1), ""),
+        **{f"prepare{i}": (partial(humans.working, i), "ladle") for i in range(4)},
     }
 
 
@@ -47,6 +65,7 @@ class Puppet:
     """A person kept out of the render, posed again and again and copied as plain meshes."""
 
     def __init__(self, look: humans.Look) -> None:
+        """Remember whom to build; the person is created when first posed."""
         self.look = look
         self.rig: bpy.types.Object | None = None
         self.parts: list[bpy.types.Object] = []
@@ -71,10 +90,21 @@ class Puppet:
             obj.hide_render = True
         self.parts = [o for o in made if o.type in ("MESH", "CURVE")]
 
+    @property
+    def body(self) -> bpy.types.Object:
+        """The armature that poses the person.
+
+        Raises:
+            RuntimeError: If the person has not been created yet.
+        """
+        if self.rig is None:
+            raise RuntimeError(f"{self.look.name} has not been created; call ready() first")
+        return self.rig
+
     def strike(self, pose: humans.PoseMaker, holds: str) -> None:
         """Pose the person and leave a plain copy standing at the origin."""
         self.ready()
-        rig = self.rig
+        rig = self.body
         rig.location = (0, 0, 0)
         humans.apply_pose(rig, pose())
         humans.ground(rig, [p for p in self.parts if p.type == "MESH"])
@@ -103,11 +133,17 @@ class Puppet:
             y, z = (right.y + left.y) / 2 - 0.05, max(right.z, left.z) + 0.02
             kit.prism(kit.rounded(0.42, 0.3, 0.05, cy=y), z, z + 0.008, kit.mat(TRAY, rough=0.4), 0.003)
             kit.prism(kit.rounded(0.44, 0.32, 0.06, cy=y), z + 0.006, z + 0.022, kit.mat("#5a3424", rough=0.4), 0.004)
-            kit.prism(kit.rounded(0.405, 0.285, 0.045, cy=y), z + 0.02, z + 0.0235, kit.mat("#3c2116", rough=0.35), 0.001)
+            kit.prism(
+                kit.rounded(0.405, 0.285, 0.045, cy=y), z + 0.02, z + 0.0235, kit.mat("#3c2116", rough=0.35), 0.001
+            )
             self.tray = (y, z + 0.024)
         elif holds == "phone":
-            slab = kit.group(lambda: kit.box((0, 0, 0), (0.075, 0.15, 0.009), kit.mat("#16181b", rough=0.15, coat=0.8), 0.004), (right.x + 0.015, right.y - 0.03, right.z + 0.03), 0.2, tilt=(-0.5, 0))
-            del slab
+            kit.group(
+                lambda: kit.box((0, 0, 0), (0.075, 0.15, 0.009), kit.mat("#16181b", rough=0.15, coat=0.8), 0.004),
+                (right.x + 0.015, right.y - 0.03, right.z + 0.03),
+                0.2,
+                tilt=(-0.5, 0),
+            )
         elif holds == "spoon":
             # Fork and spoon suit every stall in the hall, which chopsticks would not.
             direction = (right - wrists["R"]).normalized()
@@ -120,7 +156,12 @@ class Puppet:
             kit.tube([tuple(right + kit.Vector((0, 0.05, 0.03))), tuple(tip)], 0.007, kit.steel(), is_smooth=False)
             kit.ball(tuple(tip), (0.045, 0.045, 0.02), kit.steel())
         elif holds == "cloth":
-            kit.box((right.x, right.y - 0.03, right.z - 0.035), (0.17, 0.13, 0.025), kit.mat("#5fa6c9", rough=0.9, bump=0.5), 0.012)
+            kit.box(
+                (right.x, right.y - 0.03, right.z - 0.035),
+                (0.17, 0.13, 0.025),
+                kit.mat("#5fa6c9", rough=0.9, bump=0.5),
+                0.012,
+            )
 
 
 def walk_cycle(puppet: Puppet) -> float:
@@ -128,13 +169,15 @@ def walk_cycle(puppet: Puppet) -> float:
     puppet.ready()
     spots = []
     for frame in (0, humans.WALK_FRAMES // 2):
-        humans.apply_pose(puppet.rig, humans.walk(frame))
+        humans.apply_pose(puppet.body, humans.walk(frame))
         bpy.context.view_layer.update()
-        spots.append((puppet.rig.matrix_world @ puppet.rig.pose.bones["foot.L"].head).y)
+        spots.append((puppet.body.matrix_world @ puppet.body.pose.bones["foot.L"].head).y)
     return 2 * abs(spots[1] - spots[0])
 
 
-def bake_look(look: humans.Look, kind: str, ratio: float, samples: int, only: list[str] | None, facings: list[str]) -> list[str]:
+def bake_look(
+    look: humans.Look, kind: str, ratio: float, samples: int, only: list[str] | None, facings: list[str]
+) -> list[str]:
     """Bake every pose and facing of one person."""
     puppet = Puppet(look)
     shots = []
@@ -142,9 +185,18 @@ def bake_look(look: humans.Look, kind: str, ratio: float, samples: int, only: li
         if only and pose not in only:
             continue
         for facing in facings:
-            shots.append(sheets.Shot(f"person/{look.name}/{facing}-{pose}", lambda maker=maker, holds=holds: puppet.strike(maker, holds), FACINGS[facing], pose, "figure"))
+            shots.append(
+                sheets.Shot(
+                    f"person/{look.name}/{facing}-{pose}",
+                    partial(puppet.strike, maker, holds),
+                    FACINGS[facing],
+                    pose,
+                    "figure",
+                )
+            )
     sheets.bake(shots, ratio, samples, max_tiles=400)
-    if puppet.tray:
+    # A partial bake would measure the tray in whichever pose came last.
+    if puppet.tray and not only:
         with open(os.path.join(sheets.out_path(f"person/{look.name}"), "tray.json"), "w", encoding="utf-8") as handle:
             json.dump({"y": puppet.tray[0], "z": puppet.tray[1], "cycle": walk_cycle(puppet)}, handle)
     return [shot.key for shot in shots]
@@ -181,11 +233,19 @@ def main() -> None:
     if args.shades:
         bake_shades(cast.GUESTS[0])
         return
-    everyone = [(look, "guest") for look in cast.GUESTS] + [(look, "vendor") for look in cast.VENDORS] + [(look, "crew") for look in cast.CREW]
-    chosen = [(look, kind) for look, kind in everyone if not args.names or look.name in args.names or kind in args.names]
+    everyone = (
+        [(look, "guest") for look in cast.GUESTS]
+        + [(look, "vendor") for look in cast.VENDORS]
+        + [(look, "crew") for look in cast.CREW]
+    )
+    chosen = [
+        (look, kind) for look, kind in everyone if not args.names or look.name in args.names or kind in args.names
+    ]
     keys = []
     for look, kind in chosen:
-        keys += bake_look(look, kind, args.ratio, args.samples, args.poses.split(",") if args.poses else None, args.facings.split(","))
+        keys += bake_look(
+            look, kind, args.ratio, args.samples, args.poses.split(",") if args.poses else None, args.facings.split(",")
+        )
     if args.sheet:
         sheets.contact_sheet(keys, args.sheet, columns=23, scale=1)
 

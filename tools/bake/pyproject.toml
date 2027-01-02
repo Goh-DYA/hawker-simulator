@@ -1,0 +1,33 @@
+# Lint, format and type-check settings for the sprite-baking kit (see README.md).
+
+[tool.ruff]
+line-length = 120
+target-version = "py313"
+
+[tool.ruff.lint]
+select = ["ANN", "B", "D", "E", "F", "I", "PIE", "RUF005", "RUF007", "RUF100", "UP", "W"]
+
+[tool.ruff.lint.flake8-annotations]
+# Keyword arguments passed straight on to another function may be anything.
+allow-star-arg-any = true
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"
+
+[tool.ruff.lint.isort]
+split-on-trailing-comma = false
+
+[tool.ruff.format]
+# Model code is mostly rows of coordinates, which read best kept together.
+skip-magic-trailing-comma = true
+
+[tool.mypy]
+python_version = "3.13"
+disallow_untyped_defs = true
+warn_redundant_casts = true
+warn_unused_ignores = true
+
+[[tool.mypy.overrides]]
+# Blender's modules ship without type information.
+module = ["addon_utils", "bpy.*", "bmesh.*", "mathutils.*"]
+ignore_missing_imports = true

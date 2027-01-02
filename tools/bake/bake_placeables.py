@@ -7,12 +7,9 @@ from __future__ import annotations
 
 import argparse
 import math
-import os
-import sys
-
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import furniture
+import kit
 import sheets
 
 
@@ -24,16 +21,25 @@ def shots_for(item: furniture.Item, is_preview: bool) -> list[sheets.Shot]:
         for layer in layers:
             for frame in range(1 if is_preview else item.frames):
 
-                def build(frame=frame):
-                    furniture.FAN_PHASE = frame / item.frames * (1.0 if item.name == "courtyard-water-feature" else 2 * math.pi / 3)
-                    item.build()
+                def build(frame: int = frame) -> None:
+                    """Model the item at this frame of its loop."""
+                    furniture.build_frame(item, frame)
 
                 suffix = {"full": "", "body": "", "shadow": ".shadow"}[layer] + (f".{frame}" if item.frames > 1 else "")
-                shots.append(sheets.Shot(f"placeable/{item.name}@{spin * 90}{suffix}", build, -spin * math.pi / 2, f"{item.name}:{frame}:{layer}", layer))
+                shots.append(
+                    sheets.Shot(
+                        f"placeable/{item.name}@{spin * 90}{suffix}",
+                        build,
+                        -spin * math.pi / 2,
+                        f"{item.name}:{frame}:{layer}",
+                        layer,
+                    )
+                )
         if item.spinner and spin == 0:
 
-            def fan():
-                sheets.kit.group(item.spinner, item.spinner_at)
+            def fan(spinner: kit.Build = item.spinner) -> None:
+                """Model the moving blades on their own."""
+                kit.group(spinner, item.spinner_at)
 
             shots.append(sheets.Shot(f"placeable/{item.name}.blades", fan, layer="body"))
     return shots

@@ -6,13 +6,20 @@ Usage: ``BAKE_CACHE=... python tools/bake/bake_hall.py [--ratio 2] [--samples 48
 from __future__ import annotations
 
 import argparse
-import os
-import sys
-
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import hall
 import sheets
+
+
+def shots_of(name: str) -> list[sheets.Shot]:
+    """The sprites of one piece; the renderer fades sun shadows out at dusk, so they are separate."""
+    kind, build = name.split(".")[0], hall.PIECES[name]
+    if kind in hall.STANDING:
+        return [
+            sheets.Shot(f"hall/{name}", build, layer="body"),
+            sheets.Shot(f"hall/{name}.shadow", build, layer="shadow"),
+        ]
+    return [sheets.Shot(f"hall/{name}", build, layer="body" if kind in hall.AFLOAT else "full")]
 
 
 def main() -> None:
@@ -24,13 +31,7 @@ def main() -> None:
     parser.add_argument("--sheet")
     args = parser.parse_args()
     names = [n for n in hall.PIECES if not args.names or n in args.names or n.split(".")[0] in args.names]
-    shots = []
-    for name in names:
-        kind = name.split(".")[0]
-        # The renderer fades sun shadows out at dusk, so they are pictures of their own.
-        shots.append(sheets.Shot(f"hall/{name}", hall.PIECES[name], layer="body" if kind in hall.AFLOAT | hall.STANDING else "full"))
-        if kind in hall.STANDING:
-            shots.append(sheets.Shot(f"hall/{name}.shadow", hall.PIECES[name], layer="shadow"))
+    shots = [shot for name in names for shot in shots_of(name)]
     for light, is_outside in (("hall", False), ("outdoor", True)):
         chosen = [shot for shot in shots if (shot.key.split("/")[1].split(".")[0] in hall.OUTSIDE) == is_outside]
         if chosen:

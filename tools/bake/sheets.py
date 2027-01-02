@@ -13,12 +13,15 @@ import time
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 
-import kit
 import numpy as np
-from kit import HEIGHT_SCALE, TILE_PX, bpy
-from PIL import Image, ImageFilter
+from PIL import Image, ImageDraw, ImageFilter
 
-CACHE = kit.CACHE
+import kit
+from kit import bpy
+from paths import CACHE, HEIGHT_SCALE, TILE_PX
+
+# Chooses an object for a mask, given the object and its centre in the world.
+MaskTest = Callable[[bpy.types.Object, kit.Vector], bool]
 
 
 @dataclass
@@ -31,8 +34,8 @@ class Shot:
         turn: Rotation about z in radians.
         share: Shots with the same share key reuse one model, turned.
         layer: ``full``, ``body`` (no ground shadow), ``shadow`` (only the ground shadow) or
-            ``figure`` (the body, with a soft shadow computed from the mesh, which costs far less
-            than catching one for every empty pixel around a small figure).
+            ``figure`` (a person, also without a shadow; the whole cast shares the floor shadows that
+            ``save_shade`` draws from the mesh).
         masks: Parts to save on their own as ``<key>.<name>``, each chosen by a test of an object
             and its world centre; the pixels come from the full picture, so the light matches.
         extents: West, east, south and north reach in screen tiles, measured when empty.
@@ -43,13 +46,24 @@ class Shot:
     turn: float = 0.0
     share: str = ""
     layer: str = "full"
-    masks: dict[str, Callable[[bpy.types.Object, kit.Vector], bool]] = field(default_factory=dict)
+    masks: dict[str, MaskTest] = field(default_factory=dict)
     extents: tuple[float, float, float, float] | None = None
+
+    @property
+    def reach(self) -> tuple[float, float, float, float]:
+        """The measured extents.
+
+        Raises:
+            RuntimeError: If the model has not been measured yet.
+        """
+        if self.extents is None:
+            raise RuntimeError(f"{self.key} has not been measured")
+        return self.extents
 
     @property
     def size(self) -> tuple[float, float]:
         """Width and height of the kept rectangle in tiles."""
-        west, east, south, north = self.extents
+        west, east, south, north = self.reach
         return west + east, south + north
 
 
@@ -96,7 +110,12 @@ def _corners() -> list[tuple[float, float, float]]:
             spots = [p.co.xyz for spline in obj.data.splines for p in (spline.bezier_points or spline.points)]
             low = [min(p[i] for p in spots) - thick for i in range(3)]
             high = [max(p[i] for p in spots) + thick for i in range(3)]
-            points = [matrix @ kit.Vector((x, y, z)) for x in (low[0], high[0]) for y in (low[1], high[1]) for z in (low[2], high[2])]
+            points = [
+                matrix @ kit.Vector((x, y, z))
+                for x in (low[0], high[0])
+                for y in (low[1], high[1])
+                for z in (low[2], high[2])
+            ]
         else:
             points = [matrix @ kit.Vector(c) for c in obj.bound_box]
         # Prototype meshes that other objects share are parked far below the floor.
@@ -126,7 +145,9 @@ def _measure(corners: list[tuple[float, float, float]], turn: float, layer: str)
     return pad - min(xs), max(xs) + pad, pad - min(ys), max(ys) + pad
 
 
-def bake(shots: list[Shot], ratio: float, samples: int, max_tiles: float = 260, is_quiet: bool = False, light: str = "hall") -> None:
+def bake(
+    shots: list[Shot], ratio: float, samples: int, max_tiles: float = 260, is_quiet: bool = False, light: str = "hall"
+) -> None:
     """Bake shots in as few renders as the tile budget allows, in one of the kit's lights."""
     # A sheet holds one kind of layer, because each layer needs its own render.
     queue = sorted(shots, key=lambda shot: shot.layer)
@@ -134,7 +155,9 @@ def bake(shots: list[Shot], ratio: float, samples: int, max_tiles: float = 260, 
         queue = _bake_sheet(queue, ratio, samples, max_tiles, is_quiet, light)
 
 
-def _bake_sheet(queue: list[Shot], ratio: float, samples: int, max_tiles: float, is_quiet: bool, light: str) -> list[Shot]:
+def _bake_sheet(
+    queue: list[Shot], ratio: float, samples: int, max_tiles: float, is_quiet: bool, light: str
+) -> list[Shot]:
     """Bake the first shots of a queue and return the rest."""
     start = time.time()
     kit.reset(samples, light=light)
@@ -166,7 +189,7 @@ def _bake_sheet(queue: list[Shot], ratio: float, samples: int, max_tiles: float,
         stand = bpy.data.objects.new(shot.key, None)
         stand.instance_type = "COLLECTION"
         stand.instance_collection = shared[shot.share or shot.key]
-        stand.location = (x + shot.extents[0], y + shot.extents[2], 0)
+        stand.location = (x + shot.reach[0], y + shot.reach[2], 0)
         stand.rotation_euler.z = shot.turn
         scene.collection.objects.link(stand)
         layers[shot.layer].append(stand)
@@ -180,15 +203,18 @@ def _bake_sheet(queue: list[Shot], ratio: float, samples: int, max_tiles: float,
     for layer, stands in layers.items():
         if not stands:
             continue
-        for other, group in layers.items():
-            for stand in group:
+        for other, others in layers.items():
+            for stand in others:
                 stand.hide_render = other != layer
         ground.hide_render = layer in ("body", "figure")
         if layer == "shadow":
             _hide_from_camera(stands)
         part = kit.render_view(0, width, 0, depth, ratio, path)
         image.alpha_composite(part)
-    parts = {name: _mask(name, shots, shared, width, depth, ratio, path) for name in sorted({name for shot in shots for name in shot.masks})}
+    parts = {
+        name: _mask(name, shots, shared, width, depth, ratio, path)
+        for name in sorted({name for shot in shots for name in shot.masks})
+    }
     os.remove(path)
     scale = TILE_PX * ratio
     for shot, x, y in placed:
@@ -197,28 +223,47 @@ def _bake_sheet(queue: list[Shot], ratio: float, samples: int, max_tiles: float,
         cell = image.crop((left, top, left + round(w * scale), top + round(h * scale)))
         for name in shot.masks:
             piece = np.asarray(cell).copy()
-            piece[..., 3] = np.minimum(piece[..., 3], np.asarray(Image.fromarray(parts[name]).crop((left, top, left + cell.width, top + cell.height))))
-            save_sprite(f"{shot.key}.{name}", kit.trim(Image.fromarray(piece), -shot.extents[0], shot.extents[3], ratio))
+            piece[..., 3] = np.minimum(
+                piece[..., 3],
+                np.asarray(Image.fromarray(parts[name]).crop((left, top, left + cell.width, top + cell.height))),
+            )
+            save_sprite(f"{shot.key}.{name}", kit.trim(Image.fromarray(piece), -shot.reach[0], shot.reach[3], ratio))
         if shot.layer == "figure":
             # Shadows of people are sprites of their own; see ``save_shade``.
-            save_sprite(shot.key, kit.trim(cell, -shot.extents[0], shot.extents[3], ratio))
+            save_sprite(shot.key, kit.trim(cell, -shot.reach[0], shot.reach[3], ratio))
             continue
-        save_sprite(shot.key, kit.trim(_feather(cell, min(0.14, 0.03 + 0.08 * shot.size[0]) * scale), -shot.extents[0], shot.extents[3], ratio))
+        save_sprite(
+            shot.key,
+            kit.trim(
+                _feather(cell, min(0.14, 0.03 + 0.08 * shot.size[0]) * scale), -shot.reach[0], shot.reach[3], ratio
+            ),
+        )
     if not is_quiet:
-        print(f"[bake] {len(shots)} sprites, {image.width}x{image.height}, build {built - start:.1f}s, render {time.time() - built:.1f}s", flush=True)
+        print(
+            f"[bake] {len(shots)} sprites, {image.width}x{image.height}, "
+            f"build {built - start:.1f}s, render {time.time() - built:.1f}s",
+            flush=True,
+        )
     return queue
 
 
-def _mask(name: str, shots: list[Shot], shared: dict[str, bpy.types.Collection], width: float, depth: float, ratio: float, path: str) -> np.ndarray:
+def _mask(
+    name: str,
+    shots: list[Shot],
+    shared: dict[str, bpy.types.Collection],
+    width: float,
+    depth: float,
+    ratio: float,
+    path: str,
+) -> np.ndarray:
     """Render how much of each pixel belongs to the objects a mask chooses."""
     scene = bpy.context.scene
     white = kit.mat("#ffffff", emit=1.0)
     hole = bpy.data.materials.get("hole")
     if not hole:
-        hole, shader = kit._new("hole")
+        hole, _ = kit._new("hole")
         tree = hole.node_tree
         tree.links.new(tree.nodes.new("ShaderNodeHoldout").outputs[0], tree.nodes["Material Output"].inputs[0])
-        del shader
     kept = []
     for shot in shots:
         for obj in shared[shot.share or shot.key].objects:
@@ -308,7 +353,11 @@ def save_shade(key: str, objects: Iterable[bpy.types.Object], turn: float, ratio
         inside = (z >= low) & (z < high)
         mask = np.zeros((size[1], size[0]), np.uint8)
         mask[py[inside], px[inside]] = 255
-        picture = Image.fromarray(mask).filter(ImageFilter.MaxFilter(5 if ratio > 0.7 else 3)).filter(ImageFilter.GaussianBlur(blur * scale))
+        picture = (
+            Image.fromarray(mask)
+            .filter(ImageFilter.MaxFilter(5 if ratio > 0.7 else 3))
+            .filter(ImageFilter.GaussianBlur(blur * scale))
+        )
         clear *= 1 - np.asarray(picture).astype(np.float32) / 255 * dark
     shade = Image.new("RGBA", size, (20, 15, 12, 0))
     shade.putalpha(Image.fromarray(((1 - clear) * 255).astype(np.uint8)))
@@ -336,11 +385,17 @@ def _hide_from_camera(stands: list[bpy.types.Object]) -> None:
 
 def contact_sheet(keys: list[str], path: str, columns: int = 8, back: str = "#a9a49a", scale: float = 1.0) -> None:
     """Lay baked sprites out with their names, for looking at."""
-    from PIL import ImageDraw
-
-    cells = [(key, Image.open(f"{out_path(key)}.png")) for key in keys if os.path.exists(f"{out_path(key)}.png")]
+    cells: list[tuple[str, Image.Image]] = [
+        (key, Image.open(f"{out_path(key)}.png")) for key in keys if os.path.exists(f"{out_path(key)}.png")
+    ]
+    if not cells:
+        print("[sheet] nothing to show")
+        return
     if scale != 1:
-        cells = [(k, i.resize((max(1, round(i.width * scale)), max(1, round(i.height * scale))), Image.LANCZOS)) for k, i in cells]
+        cells = [
+            (k, i.resize((max(1, round(i.width * scale)), max(1, round(i.height * scale))), Image.Resampling.LANCZOS))
+            for k, i in cells
+        ]
     rows: list[list[tuple[str, Image.Image]]] = [cells[i : i + columns] for i in range(0, len(cells), columns)]
     width = max(sum(i.width + 14 for _, i in row) for row in rows)
     height = sum(max(i.height for _, i in row) + 26 for row in rows)

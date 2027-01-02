@@ -9,9 +9,7 @@ from __future__ import annotations
 import argparse
 import math
 import os
-import sys
-
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from functools import partial
 
 import bake_people
 import cast
@@ -31,18 +29,23 @@ LENS = 35
 SIZE = (1000, 1100)
 FLOOR_REACH = 9
 DISH_SCALE = 1.2
+# Height of the round café table, where the dishes stand.
+TABLE_TOP = 0.75
 # From a table's middle to its stools.
 SEAT_AWAY = 0.97
 
 
-def person(name: str, pose: humans.PoseMaker, at: tuple[float, float], turn: float, holds: str = "", dish: str = "") -> None:
+def person(
+    name: str, pose: humans.PoseMaker, at: tuple[float, float], turn: float, holds: str = "", dish: str = ""
+) -> None:
     """Stand or seat one of the cast; ``turn`` 0 faces the camera."""
     look = next(look for look in (*cast.GUESTS, *cast.VENDORS, *cast.CREW) if look.name == name)
     puppet = bake_people.Puppet(look)
 
     def figure() -> None:
+        """Pose the person and set down any dish on their tray."""
         puppet.strike(pose, holds)
-        if dish:
+        if dish and puppet.tray:
             plate(dish, 0, *puppet.tray)
 
     kit.group(figure, (*at, 0), turn)
@@ -54,8 +57,8 @@ def person(name: str, pose: humans.PoseMaker, at: tuple[float, float], turn: flo
 def plate(name: str, x: float, y: float, z: float, left: float = 1.0) -> None:
     """Serve a dish on its tray."""
     kit.prism(kit.rounded(0.44, 0.32, 0.05, cx=x, cy=y), z, z + 0.012, kit.mat("#4a2a1c", rough=0.4), 0.004)
-    food.LEFT = left
-    kit.group(next(make for dish, make in food.DISHES.items() if dish.split("~")[0] == name), (x, y, z + 0.013), scale=DISH_SCALE)
+    serving = next(dish for dish in food.DISHES if dish.split("~")[0] == name)
+    kit.group(partial(food.serve, serving, left), (x, y, z + 0.013), scale=DISH_SCALE)
 
 
 def floor() -> None:
@@ -67,7 +70,10 @@ def floor() -> None:
     for i in range(count):
         for j in range(count):
             x, y = -FLOOR_REACH + i * side, -FLOOR_REACH + j * side
-            kit.sheet([(x, y, 0), (x + side, y, 0), (x + side, y + side, 0), (x, y + side, 0)], kit.image_mat(picture, rough=0.32))
+            kit.sheet(
+                [(x, y, 0), (x + side, y, 0), (x + side, y + side, 0), (x, y + side, 0)],
+                kit.image_mat(picture, rough=0.32),
+            )
 
 
 def roof() -> None:
@@ -93,7 +99,7 @@ def roof() -> None:
     for x, y, turn in ((-1.75, 1.3, 0.4), (2.3, 1.5, 1.1)):
         rise = 2.75 - furniture.HANG
         kit.group(furniture.ITEMS["ceiling-fan"].build, (x, y, rise))
-        kit.group(furniture.ITEMS["ceiling-fan"].spinner, (x, y, rise + furniture.HANG), turn)
+        kit.group(furniture.ceiling_fan_blades, (x, y, rise + furniture.HANG), turn)
     for x, y in ((-2.2, 2.9), (0.3, 2.9), (2.8, 2.9), (-1.0, -0.2), (3.0, -0.2)):
         kit.group(furniture.ITEMS["ceiling-tube-light"].build, (x, y, 2.95 - furniture.HANG))
 
@@ -106,17 +112,24 @@ def scene() -> None:
         stall = next(s for s in stalls.STALLS if s.id == name)
         x += stall.width / 2
         at = (x, 1.7 + stall.depth / 2)
-        kit.group(lambda stall=stall: stalls.build_stall(stall, "south"), (*at, 0))
+        kit.group(partial(stalls.build_stall, stall, "south"), (*at, 0))
         vx, vy = stalls.vendor_at(stall, "south")
-        person(name, (lambda: humans.working(1)) if name != "kopi-canopy" else (lambda: humans.serving(0)), (at[0] + vx, at[1] + vy), 0.0)
+        person(
+            name,
+            partial(humans.working, 1) if name != "kopi-canopy" else partial(humans.serving, 0),
+            (at[0] + vx, at[1] + vy),
+            0.0,
+        )
         x += stall.width / 2 + 0.06
     roof()
     for cx, cy, seats in ((-1.45, -0.7, 5), (1.9, -0.2, 5), (4.6, 0.3, 4), (-4.4, 0.4, 4)):
         kit.group(furniture.ITEMS["round-cafe-table"].build, (cx, cy, 0))
         for k in range(seats):
             way = 2 * math.pi * k / seats + 0.3
-            kit.group(furniture.ITEMS["stacking-stool"].build, (cx + SEAT_AWAY * math.cos(way), cy + SEAT_AWAY * math.sin(way), 0))
-    top = furniture.ITEMS["round-cafe-table"].top[3]
+            kit.group(
+                furniture.ITEMS["stacking-stool"].build,
+                (cx + SEAT_AWAY * math.cos(way), cy + SEAT_AWAY * math.sin(way), 0),
+            )
     guests = (
         ("wei", -1.45, -0.7, 5, 1, 0.35),
         ("nurul", -1.45, -0.7, 5, 0, None),
@@ -129,7 +142,13 @@ def scene() -> None:
     )
     for name, cx, cy, seats, k, bite in guests:
         way = 2 * math.pi * k / seats + 0.3
-        person(name, lambda bite=bite: humans.sitting(bite), (cx + SEAT_AWAY * math.cos(way), cy + SEAT_AWAY * math.sin(way)), way - math.pi / 2, "spoon" if bite is not None else "")
+        person(
+            name,
+            partial(humans.sitting, bite),
+            (cx + SEAT_AWAY * math.cos(way), cy + SEAT_AWAY * math.sin(way)),
+            way - math.pi / 2,
+            "spoon" if bite is not None else "",
+        )
     for dish, cx, cy, way in (
         ("poached-chicken-rice", -1.45, -0.7, 1.55),
         ("char-kway-teow", -1.45, -0.7, 0.3),
@@ -138,7 +157,7 @@ def scene() -> None:
         ("fishball-mee-pok", 1.9, -0.2, 2.8),
         ("kopi", 1.9, -0.2, 5.2),
     ):
-        plate(dish, cx + 0.42 * math.cos(way), cy + 0.42 * math.sin(way), top)
+        plate(dish, cx + 0.42 * math.cos(way), cy + 0.42 * math.sin(way), TABLE_TOP)
     person("kai", lambda: humans.carrying(humans.walk(2)), (0.35, 0.95), -0.5, "tray", "masala-thosai")
     person("lim", humans.relaxed, (-0.6, 1.55), math.pi)
     person("aisyah", humans.phoning, (3.1, 1.6), math.pi - 0.3, "phone")

@@ -7,23 +7,34 @@ from __future__ import annotations
 
 import os
 import random
+from collections.abc import Sequence
+from typing import Any
 
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
-CACHE = os.environ.get("BAKE_CACHE", "scratch/bake-cache")
+from paths import CACHE
+
 FONT_FOLDERS = ("/usr/share/fonts", "/usr/local/share/fonts")
 _FONTS: dict[str, str] = {}
+# One thing drawn on a panel; its first item names the kind (see ``panel``).
+Part = tuple[Any, ...]
 
 
 def font(style: str, size: int) -> ImageFont.FreeTypeFont:
-    """Load a font by file stem, falling back to DejaVu Sans Bold."""
+    """Load a font by file stem.
+
+    Raises:
+        FileNotFoundError: If the font is not installed; another one would change every sign.
+    """
     if not _FONTS:
         for root in FONT_FOLDERS:
             for folder, _, files in os.walk(root):
                 for name in files:
                     if name.lower().endswith((".ttf", ".otf")):
                         _FONTS[os.path.splitext(name)[0].lower()] = os.path.join(folder, name)
-    path = _FONTS.get(style.lower()) or _FONTS["dejavusans-bold"]
+    path = _FONTS.get(style.lower())
+    if not path:
+        raise FileNotFoundError(f"the font {style} is not installed; see README.md")
     return ImageFont.truetype(path, size)
 
 
@@ -36,22 +47,51 @@ def save(name: str, image: Image.Image) -> str:
     return path
 
 
-def fit_text(draw: ImageDraw.ImageDraw, box: tuple[float, float, float, float], content: str, style: str, fill: str, stroke: str | None = None, stroke_width: int = 0, align: str = "center") -> None:
+def fit_text(
+    draw: ImageDraw.ImageDraw,
+    box: tuple[float, float, float, float],
+    content: str,
+    style: str,
+    fill: str,
+    stroke: str | None = None,
+    stroke_width: int = 0,
+    align: str = "center",
+) -> None:
     """Draw text as large as fits a box."""
     x0, y0, x1, y1 = box
     size = int((y1 - y0) * 1.25)
     while size > 6:
         face = font(style, size)
-        left, top, right, bottom = draw.multiline_textbbox((0, 0), content, font=face, stroke_width=stroke_width, align="center", spacing=size * 0.12)
+        left, top, right, bottom = draw.multiline_textbbox(
+            (0, 0), content, font=face, stroke_width=stroke_width, align="center", spacing=size * 0.12
+        )
         if right - left <= x1 - x0 and bottom - top <= y1 - y0:
             break
         size = int(size * 0.93)
     x = (x0 + x1 - (right - left)) / 2 - left if align == "center" else x0 - left
     y = (y0 + y1 - (bottom - top)) / 2 - top
-    draw.multiline_text((x, y), content, font=face, fill=fill, stroke_width=stroke_width, stroke_fill=stroke, align="center" if align == "center" else "left", spacing=size * 0.12)
+    draw.multiline_text(
+        (x, y),
+        content,
+        font=face,
+        fill=fill,
+        stroke_width=stroke_width,
+        stroke_fill=stroke,
+        align="center" if align == "center" else "left",
+        spacing=size * 0.12,
+    )
 
 
-def panel(name: str, width: int, height: int, back: str, parts: list[tuple], border: str | None = None, radius: int = 0, edge: int = 8) -> str:
+def panel(
+    name: str,
+    width: int,
+    height: int,
+    back: str,
+    parts: list[Part],
+    border: str | None = None,
+    radius: int = 0,
+    edge: int = 8,
+) -> str:
     """Draw a sign from simple parts.
 
     Args:
@@ -59,9 +99,12 @@ def panel(name: str, width: int, height: int, back: str, parts: list[tuple], bor
         width: Pixel width.
         height: Pixel height.
         back: Background colour.
-        parts: Tuples of ``("text", box, content, font, colour)``, ``("rect", box, colour)``,
-            ``("oval", box, colour)``, ``("line", points, colour, width)``, ``("poly", points,
-            colour)`` or ``("image", box, path)``, with boxes and points in 0-1 fractions.
+        parts: What to draw, in order, with boxes and points in fractions of the panel:
+            ``("text", box, content, font, colour)``, as large as fits the box;
+            ``("line-text", centre, content, font, colour, size)``, at one size in pixels;
+            ``("rect", box, colour[, corner radius])``, ``("oval", box, colour)``,
+            ``("ring", box, colour, width)``, ``("line", points, colour, width)``,
+            ``("poly", points, colour)`` and ``("image", box, path)``.
         border: Border colour.
         radius: Corner radius.
         edge: Border width.
@@ -70,8 +113,10 @@ def panel(name: str, width: int, height: int, back: str, parts: list[tuple], bor
     draw = ImageDraw.Draw(image)
     draw.rounded_rectangle((0, 0, width - 1, height - 1), radius, fill=back)
 
-    def scale(values):
-        return tuple(v * (width if i % 2 == 0 else height) for i, v in enumerate(values))
+    def scale(box: Sequence[float]) -> tuple[float, float, float, float]:
+        """Turn a box in fractions of the panel into pixels."""
+        x0, y0, x1, y1 = box
+        return x0 * width, y0 * height, x1 * width, y1 * height
 
     for kind, where, *rest in parts:
         if kind == "text":
@@ -94,14 +139,16 @@ def panel(name: str, width: int, height: int, back: str, parts: list[tuple], bor
             draw.line([(x * width, y * height) for x, y in where], fill=rest[0], width=rest[1], joint="curve")
         elif kind == "poly":
             draw.polygon([(x * width, y * height) for x, y in where], fill=rest[0])
-        elif kind == "image" and rest[0] and os.path.exists(rest[0]):
+        elif kind == "image":
             picture = Image.open(rest[0]).convert("RGBA")
             x0, y0, x1, y1 = scale(where)
-            picture.thumbnail((int(x1 - x0), int(y1 - y0)), Image.LANCZOS)
+            picture.thumbnail((int(x1 - x0), int(y1 - y0)), Image.Resampling.LANCZOS)
             image.alpha_composite(picture, (int((x0 + x1 - picture.width) / 2), int((y0 + y1 - picture.height) / 2)))
             draw = ImageDraw.Draw(image)
     if border:
-        draw.rounded_rectangle((edge / 2, edge / 2, width - 1 - edge / 2, height - 1 - edge / 2), radius, outline=border, width=edge)
+        draw.rounded_rectangle(
+            (edge / 2, edge / 2, width - 1 - edge / 2, height - 1 - edge / 2), radius, outline=border, width=edge
+        )
     return save(name, image)
 
 
@@ -116,27 +163,36 @@ def payment_code(seed: int) -> str:
     for i in range(n):
         for j in range(n):
             if rng.random() < 0.48:
-                draw.rectangle((left + i * cell, top + j * cell, left + i * cell + cell - 1, top + j * cell + cell - 1), fill="#15171a")
+                draw.rectangle(
+                    (left + i * cell, top + j * cell, left + i * cell + cell - 1, top + j * cell + cell - 1),
+                    fill="#15171a",
+                )
     for i, j in ((0, 0), (n - 7, 0), (0, n - 7)):
         x, y = left + i * cell, top + j * cell
         for inset, fill in ((-1, "#ffffff"), (0, "#15171a"), (1, "#ffffff"), (2, "#15171a")):
-            draw.rectangle((x + inset * cell, y + inset * cell, x + (7 - inset) * cell - 1, y + (7 - inset) * cell - 1), fill=fill)
+            draw.rectangle(
+                (x + inset * cell, y + inset * cell, x + (7 - inset) * cell - 1, y + (7 - inset) * cell - 1), fill=fill
+            )
     draw.rectangle((0, 318, 257, 390), fill="#ece7da")
     fit_text(draw, (40, 334, 217, 374), "THANK YOU", "Inter-Bold", "#3b3a38")
     return save(f"pay-{seed}", image)
 
 
-def dish_photo(dish: str) -> str:
-    """Path of a dish's baked render, which menu boards reuse as food photography."""
-    return os.path.join(CACHE, "photos", f"{dish}.png")
-
-
-def tray_icon(cx: float, cy: float, s: float, colour: str, aspect: float) -> list[tuple]:
+def tray_icon(cx: float, cy: float, s: float, colour: str, aspect: float) -> list[Part]:
     """A tray-with-bowl pictogram centred on a point; ``aspect`` is width over height."""
     a = aspect
     return [
         ("rect", (cx - s, cy + s * 0.35 * a, cx + s, cy + s * 0.6 * a), colour, 0.02),
-        ("poly", [(cx - s * 0.6, cy - s * 0.25 * a), (cx + s * 0.6, cy - s * 0.25 * a), (cx + s * 0.35, cy + s * 0.25 * a), (cx - s * 0.35, cy + s * 0.25 * a)], colour),
+        (
+            "poly",
+            [
+                (cx - s * 0.6, cy - s * 0.25 * a),
+                (cx + s * 0.6, cy - s * 0.25 * a),
+                (cx + s * 0.35, cy + s * 0.25 * a),
+                (cx - s * 0.35, cy + s * 0.25 * a),
+            ],
+            colour,
+        ),
     ]
 
 
@@ -157,7 +213,9 @@ def mural(name: str) -> str:
             for r, colour in ((1.0, front), (0.62, dot), (0.3, back)):
                 tile = Image.new("RGB", (cell, cell), 0)
                 mask = Image.new("L", (cell, cell), 0)
-                ImageDraw.Draw(mask).ellipse(((ox - r) * cell, (oy - r) * cell, (ox + r) * cell, (oy + r) * cell), fill=255)
+                ImageDraw.Draw(mask).ellipse(
+                    ((ox - r) * cell, (oy - r) * cell, (ox + r) * cell, (oy + r) * cell), fill=255
+                )
                 tile.paste(colour, (0, 0, cell, cell))
                 image.paste(tile, (x, y), mask)
             draw.rectangle((x, y, x + cell, y + cell), outline="#d8cdb6", width=3)

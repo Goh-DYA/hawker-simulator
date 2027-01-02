@@ -43,3 +43,9 @@ next-env.d.ts
 /.wrangler/
 /data/
 /scratch/
+
+# python (tools/bake)
+__pycache__/
+*.py[cod]
+.mypy_cache/
+.ruff_cache/

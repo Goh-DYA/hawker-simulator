@@ -14,24 +14,47 @@ import os
 import random
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
+from itertools import pairwise
+from typing import NamedTuple
 
 import bpy  # isort: skip  (registers bmesh and mathutils)
 
 import bmesh
 import numpy as np
-from mathutils import Euler, Matrix, Vector
+from mathutils import Euler, Vector
 from PIL import Image
 
-HEIGHT_SCALE = 0.7
+from paths import CACHE, HEIGHT_SCALE, TILE_PX
+
 ELEVATION_DEG = math.degrees(math.atan(1 / HEIGHT_SCALE))
-TILE_PX = 48
-DEFAULT_RATIO = 2
 SUN_FROM = (-0.36, 0.3, 1.0)
+
+
+class Light(NamedTuple):
+    """The daylight a sprite is rendered in.
+
+    Attributes:
+        sun: Strength of the sun lamp.
+        angle: Apparent size of the sun in degrees; larger means softer shadows.
+        tone: Colour of the sun.
+        sky: Strength of the sky.
+    """
+
+    sun: float
+    angle: float
+    tone: tuple[float, float, float]
+    sky: float
+
+
 # Under the roof the daylight is broad and soft; outside, a high sun throws crisp shadows.
-LIGHTS = {"hall": {"sun": 1.9, "angle": 30, "tone": (1.0, 0.94, 0.85), "sky": 0.85}, "outdoor": {"sun": 4.3, "angle": 2.5, "tone": (1.0, 0.95, 0.86), "sky": 0.95}}
-CACHE = os.environ.get("BAKE_CACHE", "scratch/bake-cache")
+LIGHTS = {
+    "hall": Light(sun=1.9, angle=30, tone=(1.0, 0.94, 0.85), sky=0.85),
+    "outdoor": Light(sun=4.3, angle=2.5, tone=(1.0, 0.95, 0.86), sky=0.95),
+}
 
 Vec3 = Sequence[float]
+# A model builder: it adds its parts to the scene around the origin.
+Build = Callable[[], None]
 
 
 @dataclass
@@ -97,12 +120,18 @@ def reset(samples: int = 64, has_ground: bool = True, light: str = "hall") -> No
     ramp.color_ramp.elements[1].position = 0.75
     ramp.color_ramp.elements[1].color = (0.86, 0.93, 1.0, 1)
     links.new(ramp.outputs[0], background.inputs[0])
-    background.inputs[1].default_value = rays["sky"]
+    background.inputs[1].default_value = rays.sky
     # What shiny things reflect is the hall itself: dim stalls round the sides and a grey roof with
     # bright gaps. Mirroring the plain sky instead turns every steel top white.
     mirrored = nodes.new("ShaderNodeBackground")
     roof = nodes.new("ShaderNodeValToRGB")
-    stops = ((0.0, (0.09, 0.075, 0.065)), (0.3, (0.2, 0.185, 0.17)), (0.62, (0.3, 0.3, 0.3)), (0.84, (0.4, 0.42, 0.44)), (1.0, (0.62, 0.65, 0.68)))
+    stops = (
+        (0.0, (0.09, 0.075, 0.065)),
+        (0.3, (0.2, 0.185, 0.17)),
+        (0.62, (0.3, 0.3, 0.3)),
+        (0.84, (0.4, 0.42, 0.44)),
+        (1.0, (0.62, 0.65, 0.68)),
+    )
     for index, (position, tone) in enumerate(stops):
         stop = roof.color_ramp.elements[index] if index < 2 else roof.color_ramp.elements.new(position)
         stop.position = position
@@ -116,9 +145,9 @@ def reset(samples: int = 64, has_ground: bool = True, light: str = "hall") -> No
     links.new(mirrored.outputs[0], either.inputs[2])
     links.new(either.outputs[0], nodes["World Output"].inputs["Surface"])
     sun_data = bpy.data.lights.new("sun", "SUN")
-    sun_data.energy = rays["sun"]
-    sun_data.angle = math.radians(rays["angle"])
-    sun_data.color = rays["tone"]
+    sun_data.energy = rays.sun
+    sun_data.angle = math.radians(rays.angle)
+    sun_data.color = rays.tone
     sun = bpy.data.objects.new("sun", sun_data)
     sun.rotation_euler = Vector(SUN_FROM).to_track_quat("Z", "Y").to_euler()
     scene.collection.objects.link(sun)
@@ -136,9 +165,7 @@ def reset(samples: int = 64, has_ground: bool = True, light: str = "hall") -> No
         ground.is_shadow_catcher = True
 
 
-def render_view(
-    x0: float, x1: float, y0: float, y1: float, ratio: float = DEFAULT_RATIO, path: str = "/tmp/bake.png"
-) -> Image.Image:
+def render_view(x0: float, x1: float, y0: float, y1: float, ratio: float, path: str) -> Image.Image:
     """Render a screen rectangle given in tiles, with ``y`` running north (up the image).
 
     Args:
@@ -184,16 +211,7 @@ def trim(image: Image.Image, x0: float, y1: float, ratio: float, floor: int = 12
         return Sprite(Image.new("RGBA", (1, 1)), 0, 0, ratio)
     top, bottom, left, right = rows[0], rows[-1] + 1, cols[0], cols[-1] + 1
     scale = TILE_PX * ratio
-    return Sprite(
-        Image.fromarray(data[top:bottom, left:right]), x0 + left / scale, -y1 + top / scale, ratio
-    )
-
-
-def render_sprite(
-    x0: float, x1: float, y0: float, y1: float, ratio: float = DEFAULT_RATIO, path: str = "/tmp/bake.png"
-) -> Sprite:
-    """Render a screen rectangle and trim it; the offset is relative to the origin, y down."""
-    return trim(render_view(x0, x1, y0, y1, ratio, path), x0, y1, ratio)
+    return Sprite(Image.fromarray(data[top:bottom, left:right]), x0 + left / scale, -y1 + top / scale, ratio)
 
 
 # --------------------------------------------------------------------------- materials
@@ -210,10 +228,11 @@ def linear(colour: Colour) -> tuple[float, float, float, float]:
     else:
         srgb = list(colour[:3])
     channels = [c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in srgb]
-    return (*channels, 1.0)
+    return channels[0], channels[1], channels[2], 1.0
 
 
 def _new(name: str) -> tuple[bpy.types.Material, bpy.types.Node]:
+    """Create an empty material and return it with its principled shader node."""
     material = bpy.data.materials.new(name)
     material.use_nodes = True
     return material, material.node_tree.nodes["Principled BSDF"]
@@ -253,7 +272,9 @@ def mat(
         second: A second colour the noise blends towards.
         streak: Noise stretch per axis, for wood grain and brushed metal.
     """
-    key = repr((colour, rough, metal, coat, sss, emit, alpha, transmission, vary, vary_scale, bump, bump_scale, second, streak))
+    key = repr(
+        (colour, rough, metal, coat, sss, emit, alpha, transmission, vary, vary_scale, bump, bump_scale, second, streak)
+    )
     if key in _MATERIALS:
         return _MATERIALS[key]
     material, bsdf = _new(f"m{len(_MATERIALS)}")
@@ -289,8 +310,8 @@ def mat(
             ramp = nodes.new("ShaderNodeValToRGB")
             ramp.color_ramp.elements[0].position = 0.32
             ramp.color_ramp.elements[1].position = 0.68
-            dark = linear(second) if second else tuple(c * (1 - vary) for c in base[:3]) + (1,)
-            light = base if second else tuple(min(1, c * (1 + vary)) for c in base[:3]) + (1,)
+            dark = linear(second) if second else (*(c * (1 - vary) for c in base[:3]), 1)
+            light = base if second else (*(min(1, c * (1 + vary)) for c in base[:3]), 1)
             ramp.color_ramp.elements[0].color = dark
             ramp.color_ramp.elements[1].color = light
             links.new(noise.outputs[0], ramp.inputs[0])
@@ -354,7 +375,12 @@ def scanned(
     if key in _MATERIALS:
         return _MATERIALS[key]
     folder = os.path.join(CACHE, "tx", name, "textures")
-    files = {part: os.path.join(folder, f) for f in os.listdir(folder) for part in ("diff", "rough", "nor_gl", "arm") if f"_{part}_" in f}
+    files = {
+        part: os.path.join(folder, f)
+        for f in os.listdir(folder)
+        for part in ("diff", "rough", "nor_gl", "arm")
+        if f"_{part}_" in f
+    }
     material, bsdf = _new(f"s{len(_MATERIALS)}")
     nodes, links = material.node_tree.nodes, material.node_tree.links
     coord = nodes.new("ShaderNodeTexCoord")
@@ -365,6 +391,7 @@ def scanned(
     links.new(coord.outputs["Object"], mapping.inputs[0])
 
     def texture(part: str, is_colour: bool) -> bpy.types.Node | None:
+        """Load one map of the scan as an image node, or return None when the scan lacks it."""
         if part not in files:
             return None
         node = nodes.new("ShaderNodeTexImage")
@@ -377,6 +404,8 @@ def scanned(
         return node
 
     diffuse = texture("diff", True)
+    if not diffuse:
+        raise FileNotFoundError(f"the scan {name} has no colour map")
     colour_out = diffuse.outputs[0]
     if saturation != 1 or value != 1:
         hsv = nodes.new("ShaderNodeHueSaturation")
@@ -443,6 +472,7 @@ def tiles(
     links.new(local.outputs[0], normal.inputs[0])
 
     def pick(axis: str, limit: float = 0.7) -> bpy.types.NodeSocket:
+        """Give 1 where the face looks along ``axis`` and 0 elsewhere."""
         absolute = nodes.new("ShaderNodeMath")
         absolute.operation = "ABSOLUTE"
         links.new(normal.outputs[axis], absolute.inputs[0])
@@ -452,7 +482,8 @@ def tiles(
         links.new(absolute.outputs[0], above.inputs[0])
         return above.outputs[0]
 
-    def choose(mask: bpy.types.NodeSocket, yes: bpy.types.NodeSocket, no: bpy.types.NodeSocket):
+    def choose(mask: bpy.types.NodeSocket, yes: bpy.types.NodeSocket, no: bpy.types.NodeSocket) -> bpy.types.NodeSocket:
+        """Route one of two sockets on, by the mask."""
         node = nodes.new("ShaderNodeMix")
         links.new(mask, node.inputs[0])
         links.new(no, node.inputs[2])
@@ -473,9 +504,7 @@ def tiles(
     brick.inputs["Mortar Smooth"].default_value = 0.3
     brick.inputs["Color1"].default_value = linear(colour)
     base = linear(colour)
-    brick.inputs["Color2"].default_value = (
-        linear(second) if second else tuple(c * 0.86 for c in base[:3]) + (1,)
-    )
+    brick.inputs["Color2"].default_value = linear(second) if second else (*(c * 0.86 for c in base[:3]), 1)
     brick.inputs["Mortar"].default_value = linear(grout)
     links.new(combine.outputs[0], brick.inputs[0])
     out = brick.outputs[0]
@@ -520,10 +549,14 @@ def chrome() -> bpy.types.Material:
     return mat("#d8dadc", rough=0.12, metal=1.0)
 
 
-def wood(colour: Colour = "#a5703f", second: Colour = "#7a4d28", rough: float = 0.45, axis: str = "x") -> bpy.types.Material:
+def wood(
+    colour: Colour = "#a5703f", second: Colour = "#7a4d28", rough: float = 0.45, axis: str = "x"
+) -> bpy.types.Material:
     """Varnished timber with its grain along an axis."""
     streak = {"x": (0.7, 9, 9), "y": (9, 0.7, 9), "z": (9, 9, 0.7)}[axis]
-    return mat(colour, rough=rough, coat=0.15, vary=0.5, vary_scale=3.2, bump=0.15, bump_scale=9, second=second, streak=streak)
+    return mat(
+        colour, rough=rough, coat=0.15, vary=0.5, vary_scale=3.2, bump=0.15, bump_scale=9, second=second, streak=streak
+    )
 
 
 def plastic(colour: Colour, rough: float = 0.32) -> bpy.types.Material:
@@ -540,6 +573,7 @@ def glass(tint: Colour = "#eef6f4") -> bpy.types.Material:
 
 
 def _link(name: str, mesh: bpy.types.Mesh, material: bpy.types.Material | None) -> bpy.types.Object:
+    """Add a mesh to the scene with its material."""
     obj = bpy.data.objects.new(name, mesh)
     bpy.context.scene.collection.objects.link(obj)
     if material:
@@ -547,7 +581,9 @@ def _link(name: str, mesh: bpy.types.Mesh, material: bpy.types.Material | None) 
     return obj
 
 
-def from_bmesh(bm: bmesh.types.BMesh, material: bpy.types.Material | None, is_smooth: bool = True, name: str = "part") -> bpy.types.Object:
+def from_bmesh(
+    bm: bmesh.types.BMesh, material: bpy.types.Material | None, is_smooth: bool = True, name: str = "part"
+) -> bpy.types.Object:
     """Turn a bmesh into a scene object."""
     mesh = bpy.data.meshes.new(name)
     bm.to_mesh(mesh)
@@ -559,6 +595,7 @@ def from_bmesh(bm: bmesh.types.BMesh, material: bpy.types.Material | None, is_sm
 
 
 def _smooth_by_angle(obj: bpy.types.Object, degrees: float = 35) -> None:
+    """Shade an object smooth, keeping edges sharper than the angle crisp."""
     obj.data.set_sharp_from_angle(angle=math.radians(degrees))
 
 
@@ -579,24 +616,43 @@ def box(
     return obj
 
 
-def slab(x0: float, x1: float, y0: float, y1: float, z0: float, z1: float, material: bpy.types.Material, bevel: float = 0.012) -> bpy.types.Object:
+def slab(
+    x0: float, x1: float, y0: float, y1: float, z0: float, z1: float, material: bpy.types.Material, bevel: float = 0.012
+) -> bpy.types.Object:
     """Add a box by its extents."""
-    return box(((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2), (abs(x1 - x0), abs(y1 - y0), abs(z1 - z0)), material, bevel)
+    return box(
+        ((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2), (abs(x1 - x0), abs(y1 - y0), abs(z1 - z0)), material, bevel
+    )
 
 
 def cylinder(
-    centre: Vec3, radius: float, height: float, material: bpy.types.Material, top: float | None = None, bevel: float = 0.006, sides: int = 40
+    centre: Vec3,
+    radius: float,
+    height: float,
+    material: bpy.types.Material,
+    top: float | None = None,
+    bevel: float = 0.006,
+    sides: int = 40,
 ) -> bpy.types.Object:
     """Add an upright cylinder or cone standing on ``centre``."""
     end = radius if top is None else top
     edge = min(bevel, height * 0.45, max(radius, end) * 0.45)
-    profile = [(0, 0), (radius - edge, 0), (radius, edge), (end, height - edge), (max(0, end - edge), height), (0, height)]
+    profile = [
+        (0, 0),
+        (radius - edge, 0),
+        (radius, edge),
+        (end, height - edge),
+        (max(0, end - edge), height),
+        (0, height),
+    ]
     obj = lathe(profile, material, sides=sides)
     obj.location = centre
     return obj
 
 
-def lathe(profile: Iterable[Sequence[float]], material: bpy.types.Material, sides: int = 48, angle: float = 40) -> bpy.types.Object:
+def lathe(
+    profile: Iterable[Sequence[float]], material: bpy.types.Material, sides: int = 48, angle: float = 40
+) -> bpy.types.Object:
     """Revolve a list of (radius, z) points about z."""
     points = list(profile)
     bm = bmesh.new()
@@ -605,8 +661,15 @@ def lathe(profile: Iterable[Sequence[float]], material: bpy.types.Material, side
         if radius <= 1e-6:
             rings.append([bm.verts.new((0, 0, z))])
             continue
-        rings.append([bm.verts.new((radius * math.cos(2 * math.pi * i / sides), radius * math.sin(2 * math.pi * i / sides), z)) for i in range(sides)])
-    for lower, upper in zip(rings, rings[1:]):
+        rings.append(
+            [
+                bm.verts.new(
+                    (radius * math.cos(2 * math.pi * i / sides), radius * math.sin(2 * math.pi * i / sides), z)
+                )
+                for i in range(sides)
+            ]
+        )
+    for lower, upper in pairwise(rings):
         if len(lower) == 1 and len(upper) == 1:
             continue
         for i in range(sides):
@@ -623,7 +686,14 @@ def lathe(profile: Iterable[Sequence[float]], material: bpy.types.Material, side
     return obj
 
 
-def tube(points: Sequence[Vec3], radius: float, material: bpy.types.Material, is_smooth: bool = True, is_closed: bool = False, taper: Sequence[float] | None = None) -> bpy.types.Object:
+def tube(
+    points: Sequence[Vec3],
+    radius: float,
+    material: bpy.types.Material,
+    is_smooth: bool = True,
+    is_closed: bool = False,
+    taper: Sequence[float] | None = None,
+) -> bpy.types.Object:
     """Sweep a round tube along points; ``taper`` gives a radius multiplier per point."""
     curve = bpy.data.curves.new("tube", "CURVE")
     curve.dimensions = "3D"
@@ -647,14 +717,22 @@ def tube(points: Sequence[Vec3], radius: float, material: bpy.types.Material, is
     return obj
 
 
-def ball(centre: Vec3, radius: float | Vec3, material: bpy.types.Material, detail: int = 3, lumps: float = 0.0, seed: int = 0) -> bpy.types.Object:
+def ball(
+    centre: Vec3, radius: float | Vec3, material: bpy.types.Material, detail: int = 3, lumps: float = 0.0, seed: int = 0
+) -> bpy.types.Object:
     """Add an ellipsoid, optionally lumpy (fried food, dumplings, stones)."""
     bm = bmesh.new()
     bmesh.ops.create_icosphere(bm, subdivisions=detail, radius=1)
     size = (radius,) * 3 if isinstance(radius, (int, float)) else tuple(radius)
     if lumps:
         rng = random.Random(seed)
-        waves = [(Vector((rng.gauss(0, 1), rng.gauss(0, 1), rng.gauss(0, 1))).normalized() * rng.uniform(2, 6), rng.uniform(0, 6)) for _ in range(9)]
+        waves = [
+            (
+                Vector((rng.gauss(0, 1), rng.gauss(0, 1), rng.gauss(0, 1))).normalized() * rng.uniform(2, 6),
+                rng.uniform(0, 6),
+            )
+            for _ in range(9)
+        ]
         for vert in bm.verts:
             amount = sum(math.sin(vert.co.dot(direction) + phase) for direction, phase in waves) / len(waves)
             vert.co *= 1 + amount * lumps * 2.2
@@ -669,54 +747,80 @@ def sheet(corners: Sequence[Vec3], material: bpy.types.Material) -> bpy.types.Ob
     bm = bmesh.new()
     face = bm.faces.new([bm.verts.new(corner) for corner in corners])
     layer = bm.loops.layers.uv.new("UVMap")
-    for loop, uv in zip(face.loops, ((0, 0), (1, 0), (1, 1), (0, 1))):
+    for loop, uv in zip(face.loops, ((0, 0), (1, 0), (1, 1), (0, 1)), strict=True):
         loop[layer].uv = uv
     return from_bmesh(bm, material, is_smooth=False)
 
 
-def poster(centre: Vec3, width: float, height: float, material: bpy.types.Material, face: str = "south", lean: float = 0.0) -> bpy.types.Object:
+def poster(
+    centre: Vec3, width: float, height: float, material: bpy.types.Material, face: str = "south", lean: float = 0.0
+) -> bpy.types.Object:
     """Add an upright picture facing a compass direction, or lying flat (``up``)."""
     w, h = width / 2, height / 2
     if face == "up":
         obj = sheet([(-w, -h, 0), (w, -h, 0), (w, h, 0), (-w, h, 0)], material)
     else:
         obj = sheet([(-w, 0, -h), (w, 0, -h), (w, 0, h), (-w, 0, h)], material)
-        obj.rotation_euler = Euler((-lean, 0, {"south": 0, "east": math.pi / 2, "north": math.pi, "west": -math.pi / 2}[face]))
+        obj.rotation_euler = Euler(
+            (-lean, 0, {"south": 0, "east": math.pi / 2, "north": math.pi, "west": -math.pi / 2}[face])
+        )
     obj.location = centre
     return obj
 
 
-def prism(outline: Sequence[Sequence[float]], z0: float, z1: float, material: bpy.types.Material, bevel: float = 0.006) -> bpy.types.Object:
+def prism(
+    outline: Sequence[Sequence[float]], z0: float, z1: float, material: bpy.types.Material, bevel: float = 0.006
+) -> bpy.types.Object:
     """Extrude a flat outline from ``z0`` to ``z1``."""
     bm = bmesh.new()
     face = bm.faces.new([bm.verts.new((x, y, z0)) for x, y in outline])
     extruded = bmesh.ops.extrude_face_region(bm, geom=[face])
-    bmesh.ops.translate(bm, vec=(0, 0, z1 - z0), verts=[v for v in extruded["geom"] if isinstance(v, bmesh.types.BMVert)])
+    bmesh.ops.translate(
+        bm, vec=(0, 0, z1 - z0), verts=[v for v in extruded["geom"] if isinstance(v, bmesh.types.BMVert)]
+    )
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
     if bevel:
-        bmesh.ops.bevel(bm, geom=[e for e in bm.edges if abs(e.verts[0].co.z - e.verts[1].co.z) < 1e-6], offset=bevel, segments=2, affect="EDGES")
+        bmesh.ops.bevel(
+            bm,
+            geom=[e for e in bm.edges if abs(e.verts[0].co.z - e.verts[1].co.z) < 1e-6],
+            offset=bevel,
+            segments=2,
+            affect="EDGES",
+        )
     obj = from_bmesh(bm, material)
     _smooth_by_angle(obj, 35)
     return obj
 
 
-def rounded(width: float, depth: float, radius: float, steps: int = 8, cx: float = 0, cy: float = 0) -> list[tuple[float, float]]:
+def rounded(
+    width: float, depth: float, radius: float, steps: int = 8, cx: float = 0, cy: float = 0
+) -> list[tuple[float, float]]:
     """Outline of a rounded rectangle, anticlockwise."""
     radius = min(radius, width / 2 - 1e-4, depth / 2 - 1e-4)
     out = []
     for quarter, (sx, sy) in enumerate(((1, 1), (-1, 1), (-1, -1), (1, -1))):
         for i in range(steps + 1):
             a = math.pi / 2 * (quarter + i / steps)
-            out.append((cx + sx * (width / 2 - radius) + radius * math.cos(a), cy + sy * (depth / 2 - radius) + radius * math.sin(a)))
+            out.append(
+                (
+                    cx + sx * (width / 2 - radius) + radius * math.cos(a),
+                    cy + sy * (depth / 2 - radius) + radius * math.sin(a),
+                )
+            )
     return out
 
 
 def disc(radius_x: float, radius_y: float, steps: int = 64) -> list[tuple[float, float]]:
     """Outline of an ellipse."""
-    return [(radius_x * math.cos(2 * math.pi * i / steps), radius_y * math.sin(2 * math.pi * i / steps)) for i in range(steps)]
+    return [
+        (radius_x * math.cos(2 * math.pi * i / steps), radius_y * math.sin(2 * math.pi * i / steps))
+        for i in range(steps)
+    ]
 
 
-def text(content: str, centre: Vec3, size: float, material: bpy.types.Material, face: str = "south", depth: float = 0.01) -> bpy.types.Object:
+def text(
+    content: str, centre: Vec3, size: float, material: bpy.types.Material, face: str = "south", depth: float = 0.01
+) -> bpy.types.Object:
     """Add raised lettering."""
     curve = bpy.data.curves.new("text", "FONT")
     curve.body = content
@@ -729,7 +833,9 @@ def text(content: str, centre: Vec3, size: float, material: bpy.types.Material, 
     bpy.context.scene.collection.objects.link(obj)
     obj.location = centre
     if face != "up":
-        obj.rotation_euler = Euler((math.pi / 2, 0, {"south": 0, "east": math.pi / 2, "north": math.pi, "west": -math.pi / 2}[face]))
+        obj.rotation_euler = Euler(
+            (math.pi / 2, 0, {"south": 0, "east": math.pi / 2, "north": math.pi, "west": -math.pi / 2}[face])
+        )
     return obj
 
 
@@ -741,7 +847,13 @@ def created_since(before: set[bpy.types.Object]) -> list[bpy.types.Object]:
     return [obj for obj in bpy.data.objects if obj not in before]
 
 
-def group(build: Callable[[], object], at: Vec3 = (0, 0, 0), turn: float = 0.0, scale: float | Vec3 = 1.0, tilt: tuple[float, float] = (0, 0)) -> bpy.types.Object:
+def group(
+    build: Callable[[], object],
+    at: Vec3 = (0, 0, 0),
+    turn: float = 0.0,
+    scale: float | Vec3 = 1.0,
+    tilt: tuple[float, float] = (0, 0),
+) -> bpy.types.Object:
     """Run a builder and parent what it adds to one empty, then place the empty."""
     before = set(bpy.data.objects)
     build()
@@ -756,10 +868,20 @@ def group(build: Callable[[], object], at: Vec3 = (0, 0, 0), turn: float = 0.0, 
     return parent
 
 
-_LIBRARY: dict[str, bpy.types.Collection] = {}
+# Imported scans by folder name and the filter that chose among their objects.
+_LIBRARY: dict[tuple[str, Callable[[str], bool] | None], bpy.types.Collection] = {}
 
 
-def model(name: str, at: Vec3 = (0, 0, 0), height: float | None = None, width: float | None = None, turn: float = 0.0, scale: float = 1.0, only: Callable[[str], bool] | None = None, tilt: tuple[float, float] = (0, 0)) -> bpy.types.Object:
+def model(
+    name: str,
+    at: Vec3 = (0, 0, 0),
+    height: float | None = None,
+    width: float | None = None,
+    turn: float = 0.0,
+    scale: float = 1.0,
+    only: Callable[[str], bool] | None = None,
+    tilt: tuple[float, float] = (0, 0),
+) -> bpy.types.Object:
     """Place a scanned model standing on ``at``, scaled to a height or width in tiles.
 
     Args:
@@ -772,13 +894,13 @@ def model(name: str, at: Vec3 = (0, 0, 0), height: float | None = None, width: f
         only: Keeps the mesh objects whose name passes (sets often hold several plants).
         tilt: Rotation about x and y.
     """
-    key = f"{name}:{id(only) if only else ''}"
+    key = (name, only)
     if key not in _LIBRARY:
         folder = os.path.join(CACHE, "ph", name)
         source = next(os.path.join(folder, f) for f in os.listdir(folder) if f.endswith(".gltf"))
         before = set(bpy.data.objects)
         bpy.ops.import_scene.gltf(filepath=os.path.abspath(source))
-        collection = bpy.data.collections.new(key)
+        collection = bpy.data.collections.new(name)
         for obj in created_since(before):
             for owner in list(obj.users_collection):
                 owner.objects.unlink(obj)
@@ -820,9 +942,3 @@ def scatter(count: int, place: Callable[[random.Random, int], bpy.types.Object |
     rng = random.Random(seed)
     for index in range(count):
         place(rng, index)
-
-
-def matrix_of(obj: bpy.types.Object) -> Matrix:
-    """World matrix of an object after an update."""
-    bpy.context.view_layer.update()
-    return obj.matrix_world.copy()
